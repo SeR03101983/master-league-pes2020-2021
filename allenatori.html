@@ -14,10 +14,6 @@
         <a href="club.html" class="btn">Torna al Club</a>
         <a href="dati-squadra.html" class="btn">Dati Squadra</a>
         <button id="btn-fetch-github" class="btn btn-success">☁️ Importa Allenatori da GitHub</button>
-        <label class="btn" style="cursor:pointer;">
-          Importa .DAT
-          <input type="file" id="import-coaches-dat" accept=".dat,.json" hidden>
-        </label>
         <button id="btn-clear-all" class="btn btn-danger">Svuota Lista</button>
       </div>
     </div>
@@ -171,7 +167,7 @@
 
       const grid = document.getElementById('coaches-grid');
       if (!slice.length) {
-        grid.innerHTML = '<div class="card"><p class="muted">Nessun allenatore presente. Importa da GitHub o carica un file .DAT.</p></div>';
+        grid.innerHTML = '<div class="card"><p class="muted">Nessun allenatore presente. Importa da GitHub.</p></div>';
         return;
       }
 
@@ -374,20 +370,6 @@
         btn.disabled = false;
         btn.textContent = originalText;
       }
-    };
-
-    document.getElementById('import-coaches-dat').onchange = async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      try {
-        const data = await readDatFile(file);
-        const imported = Array.isArray(data) ? data : data.coaches;
-        await applyImportedList(imported);
-        alert(`Importati con successo ${coaches.length} allenatori!`);
-      } catch (err) {
-        alert(err.message);
-      }
-      e.target.value = '';
     };
 
     document.getElementById('btn-clear-all').onclick = async () => {

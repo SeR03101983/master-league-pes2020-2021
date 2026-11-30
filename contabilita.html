@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Master League — Contabilità</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .registro-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div class="brand" id="acc-header">CONTABILITÀ DEL CLUB</div>
+      <div class="nav-links">
+        <a href="club.html" class="btn btn-primary">Torna al Club</a>
+        <a href="albo-d-oro.html" class="btn">Albo d'oro</a>
+        <a href="allenatori.html" class="btn">Elenco Allenatori</a>
+        <button id="btn-clear-accounting" class="btn btn-danger">Cancella Contabilità</button>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <h3>Budget Trasferimenti</h3>
+        <p id="acc-transfer" style="font-size:1.35rem; font-weight:800; color:#38bdf8;"></p>
+      </div>
+      <div class="card">
+        <h3>Budget Ingaggi</h3>
+        <p id="acc-wage" style="font-size:1.35rem; font-weight:800; color:#4ade80;"></p>
+      </div>
+      <div class="card">
+        <h3>Totale Uscite Registrate</h3>
+        <p id="acc-out-total" style="font-size:1.35rem; font-weight:800; color:#f87171;"></p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Registra Movimento Contabile</h3>
+      <div class="grid-2">
+        <div class="form-group">
+          <label>Descrizione Movimento</label>
+          <input type="text" id="m-desc" placeholder="Es. Ricavi stadio / Premio sponsor / Cessione">
+        </div>
+        <div class="form-group">
+          <label>Importo (€)</label>
+          <input type="number" id="m-amount" min="0" step="50000" placeholder="Es. 1000000">
+        </div>
+        <div class="form-group">
+          <label>Tipo Movimento</label>
+          <select id="m-type">
+            <option value="entrata">Entrata (+)</option>
+            <option value="uscita">Uscita (-)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Budget Coinvolto</label>
+          <select id="m-wallet">
+            <option value="ingaggi">Budget Ingaggi</option>
+            <option value="trasferimenti">Budget Trasferimenti</option>
+          </select>
+        </div>
+      </div>
+      <button id="btn-add-entry" class="btn btn-success">Aggiungi Movimento</button>
+    </div>
+
+    <div class="card">
+      <div class="registro-header">
+        <h3 style="margin:0;">Registro Movimenti Contabili</h3>
+        <button id="btn-delete-last-entry" class="btn btn-danger">🗑 Elimina Ultimo Movimento</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Stagione</th>
+            <th>Descrizione</th>
+            <th>Budget</th>
+            <th>Tipo</th>
+            <th>Importo</th>
+          </tr>
+        </thead>
+        <tbody id="acc-table-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    let club = null;
+    let entries = [];
+    let initialBudgets = null;
+
+    function renderAccounting() {
+      document.getElementById('acc-header').textContent = `CONTABILITÀ — ${club.clubName.toUpperCase()} (${club.season})`;
+      document.getElementById('acc-transfer').textContent = formatMoney(club.transferBudget);
+      document.getElementById('acc-wage').textContent = formatMoney(club.wageBudget);
+      document.getElementById('btn-delete-last-entry').disabled = entries.length === 0;
+
+      const totalOut = entries
+        .filter(e => e.type === 'uscita')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      document.getElementById('acc-out-total').textContent = formatMoney(totalOut);
+
+      const tbody = document.getElementById('acc-table-body');
+      if (!entries.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="muted">Nessun movimento registrato finora.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = entries.map((e, idx) => {
+        const isIn = e.type === 'entrata';
+        return `
+          <tr>
+            <td>${e.season || club.season}</td>
+            <td><strong>${e.description}</strong> ${idx === 0 ? '<span class="badge badge-lock" style="margin-left:6px;">Ultimo</span>' : ''}</td>
+            <td>${e.wallet === 'trasferimenti' ? 'Trasferimenti' : 'Ingaggi'}</td>
+            <td><span class="badge ${isIn ? 'badge-ok' : 'badge-no'}">${isIn ? 'Entrata' : 'Uscita'}</span></td>
+            <td style="font-weight:700; color:${isIn ? '#4ade80' : '#f87171'};">${isIn ? '+' : '-'}${formatMoney(e.amount)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function init() {
+      club = await getClub();
+      entries = (await dbGet('state', 'accountingLog')) || [];
+      initialBudgets = await dbGet('state', 'accountingInitialBudgets');
+
+      if (!initialBudgets) {
+        initialBudgets = {
+          transferBudget: Number(club.transferBudget) || 0,
+          wageBudget: Number(club.wageBudget) || 0
+        };
+        await dbPut('state', initialBudgets, 'accountingInitialBudgets');
+      }
+
+      renderAccounting();
+    }
+
+    document.getElementById('btn-add-entry').onclick = async () => {
+      const description = document.getElementById('m-desc').value.trim();
+      const amount = Number(document.getElementById('m-amount').value) || 0;
+      const type = document.getElementById('m-type').value;
+      const wallet = document.getElementById('m-wallet').value;
+
+      if (!description || amount <= 0) {
+        return alert('Inserisci una descrizione e un importo maggiore di zero.');
+      }
+
+      const prevTransfer = Number(club.transferBudget) || 0;
+      const prevWage = Number(club.wageBudget) || 0;
+      const delta = type === 'entrata' ? amount : -amount;
+
+      if (wallet === 'trasferimenti') {
+        club.transferBudget = Math.max(0, prevTransfer + delta);
+      } else {
+        club.wageBudget = Math.max(0, prevWage + delta);
+      }
+
+      entries.unshift({
+        id: 'acc_' + Date.now(),
+        season: club.season,
+        description,
+        amount,
+        type,
+        wallet,
+        prevState: {
+          transferBudget: prevTransfer,
+          wageBudget: prevWage
+        }
+      });
+
+      await saveClub(club);
+      await dbPut('state', entries, 'accountingLog');
+
+      document.getElementById('m-desc').value = '';
+      document.getElementById('m-amount').value = '';
+      renderAccounting();
+    };
+
+    document.getElementById('btn-delete-last-entry').onclick = async () => {
+      if (!entries.length) return;
+
+      const removed = entries.shift();
+      const amount = Number(removed.amount) || 0;
+
+      if (removed.prevState) {
+        club.transferBudget = Number(removed.prevState.transferBudget) || 0;
+        club.wageBudget = Number(removed.prevState.wageBudget) || 0;
+      } else {
+        const revertDelta = removed.type === 'entrata' ? -amount : amount;
+        if (removed.wallet === 'trasferimenti') {
+          club.transferBudget = Math.max(0, (Number(club.transferBudget) || 0) + revertDelta);
+        } else {
+          club.wageBudget = Math.max(0, (Number(club.wageBudget) || 0) + revertDelta);
+        }
+      }
+
+      await saveClub(club);
+      await dbPut('state', entries, 'accountingLog');
+      renderAccounting();
+    };
+
+    document.getElementById('btn-clear-accounting').onclick = async () => {
+      if (!confirm('Vuoi cancellare tutta la contabilità e riportare i budget al punto di partenza?')) return;
+
+      if (initialBudgets) {
+        club.transferBudget = Number(initialBudgets.transferBudget) || 0;
+        club.wageBudget = Number(initialBudgets.wageBudget) || 0;
+      }
+
+      entries = [];
+      await saveClub(club);
+      await dbPut('state', entries, 'accountingLog');
+      renderAccounting();
+    };
+
+    init();
+  </script>
+</body>
+</html>

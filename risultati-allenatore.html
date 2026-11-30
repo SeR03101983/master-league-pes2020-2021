@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Master League — Risultati Allenatore</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .tactic-fixed-box {
+      position: sticky;
+      top: 16px;
+    }
+    .coach-live-stats {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .live-stat-card {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+    }
+    .live-stat-label {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+    .live-stat-value {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--accent);
+    }
+    .manual-sack-wrap {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .btn-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .history-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .contestazione-banner {
+      background: rgba(220, 38, 38, 0.2);
+      border: 2px solid #dc2626;
+      color: #fca5a5;
+      padding: 14px 18px;
+      border-radius: 12px;
+      margin-bottom: 18px;
+      font-weight: 700;
+      display: none;
+    }
+    .contestazione-banner.active {
+      display: block;
+    }
+    .lightbox-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.92);
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 2000; padding: 20px; gap: 14px;
+    }
+    .lightbox-backdrop.open { display: flex; }
+    .lightbox-backdrop img {
+      max-width: 95vw; max-height: 82vh; object-fit: contain;
+      border-radius: 10px; border: 2px solid var(--accent); background: #0f172a;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div class="brand" id="res-header">RISULTATI ALLENATORE</div>
+      <div class="nav-links">
+        <a href="allenatore-ingaggiato.html" class="btn btn-primary">Torna ad Allenatore Ingaggiato</a>
+        <a href="club.html" class="btn">Torna al Club</a>
+        <a href="allenatori.html" class="btn">Elenco Allenatori</a>
+      </div>
+    </div>
+
+    <div id="contestazione-alert" class="contestazione-banner">
+      ⚠️ CONTESTAZIONE DEI TIFOSI IN CORSO — Ambiente ai minimi: sono attive le regole speciali di contestazione!
+    </div>
+
+    <div class="grid-2" style="align-items:start;">
+      <div class="card tactic-fixed-box">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h3 style="margin:0;">Lavagna Tattica</h3>
+          <button id="btn-zoom-tactic" class="btn btn-success">🔍 Ingrandisci</button>
+        </div>
+        <div class="media-box" style="height:310px;">
+          <img id="fixed-tactic-img" style="cursor:zoom-in;" alt="Tattica Allenatore">
+        </div>
+        <p class="muted" style="margin-top:10px;" id="coach-subtitle"></p>
+
+        <div class="coach-live-stats">
+          <div class="live-stat-card">
+            <span class="live-stat-label">Ambiente</span>
+            <span id="live-env" class="live-stat-value" style="color:#38bdf8;">5</span>
+          </div>
+          <div class="live-stat-card">
+            <span class="live-stat-label">Dirigenza</span>
+            <span id="live-board" class="live-stat-value" style="color:#4ade80;">5</span>
+          </div>
+          <div class="live-stat-card">
+            <span class="live-stat-label">Progetto Tecnico</span>
+            <span id="live-project" class="live-stat-value" style="color:#fbbf24;">5</span>
+          </div>
+        </div>
+
+        <div class="manual-sack-wrap">
+          <a href="esonero-allenatore.html" class="btn btn-danger" style="width:100%;">Esonera Allenatore</a>
+          <a href="club.html" class="btn btn-warning" style="width:100%;">Concludi stagione + 1 anno</a>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h3>Campionato</h3>
+          <div class="btn-grid">
+            <button class="btn btn-success" onclick="recordResult('win')">Vittoria</button>
+            <button class="btn" onclick="recordResult('draw')">Pareggio</button>
+            <button class="btn btn-danger" onclick="recordResult('loss')">Sconfitta</button>
+          </div>
+
+          <h3 style="margin-top:18px;">Derby</h3>
+          <div class="btn-grid">
+            <button class="btn btn-success" onclick="recordResult('derby_win')">Vittoria Derby</button>
+            <button class="btn" onclick="recordResult('derby_draw')">Pareggio Derby</button>
+            <button class="btn btn-danger" onclick="recordResult('derby_loss')">Sconfitta Derby</button>
+          </div>
+
+          <h3 style="margin-top:18px;">Coppe Nazionali</h3>
+          <div class="btn-grid">
+            <button class="btn btn-primary" onclick="recordResult('dom_pass')">Passaggio Turno Coppe Nazionali</button>
+            <button class="btn btn-success" onclick="recordResult('dom_win')">Vittoria Coppa Nazionale</button>
+            <button class="btn btn-danger" onclick="recordResult('dom_out')">Eliminazione Coppa Nazionale</button>
+          </div>
+
+          <h3 style="margin-top:18px;">Coppa Internazionale</h3>
+          <div class="btn-grid">
+            <button class="btn btn-primary" onclick="recordResult('intl_pass')">Passaggio Turno Coppa Internazionale</button>
+            <button class="btn btn-success" onclick="recordResult('intl_win')">Vittoria Coppa Internazionale</button>
+            <button class="btn btn-danger" onclick="recordResult('intl_out')">Eliminazione Coppa Internazionale</button>
+          </div>
+
+          <h3 style="margin-top:18px;">Traguardi & Obiettivi Stagionali</h3>
+          <div class="btn-grid">
+            <button class="btn btn-success" onclick="recordResult('league_win')">Vittoria Campionato</button>
+            <button class="btn btn-primary" onclick="recordResult('goal_league_yes')">Obiettivo Campionato: SÌ</button>
+            <button class="btn btn-danger" onclick="recordResult('goal_league_no')">Obiettivo Campionato: NO</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Bonus Maturati nella Stagione Corrente</h3>
+          <p id="accrued-bonuses-text" class="muted">Nessun bonus maturato finora.</p>
+          <p style="margin-top:6px;">Totale bonus maturati: <strong id="accrued-bonuses-total" style="color:#4ade80;">€ 0</strong></p>
+        </div>
+
+        <div class="card">
+          <div class="history-header">
+            <h3 style="margin:0;">Cronologia Risultati</h3>
+            <button id="btn-delete-last-result" class="btn btn-danger" onclick="deleteLastResult()">🗑 Elimina Ultimo Risultato</button>
+          </div>
+          <table>
+            <thead><tr><th>#</th><th>Evento Registrato</th><th>Stato</th></tr></thead>
+            <tbody id="results-history"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="lightbox" class="lightbox-backdrop">
+    <div style="display:flex; justify-content:space-between; align-items:center; width:100%; max-width:1100px;">
+      <strong style="font-size:1.1rem; color:var(--accent);">Lavagna Tattica</strong>
+      <button id="btn-close-lightbox" class="btn btn-danger">✕ Chiudi</button>
+    </div>
+    <img id="lightbox-img" alt="Tattica ingrandita">
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    let club = null;
+    let coach = null;
+    let historyList = [];
+
+    const clamp010 = (v) => Math.max(0, Math.min(10, Number(v)));
+    const fmtVal = (n) => Number(Number(n).toFixed(1));
+
+    function getAccruedBonusTotal(c) {
+      const m = c.earnedBonuses || {};
+      return (Number(m.masterLeague) || 0)
+           + (Number(m.league) || 0)
+           + (Number(m.internationalCup) || 0)
+           + (Number(m.domesticCups) || 0);
+    }
+
+    function recalculateBonusesFromHistory() {
+      const goals = coach.goals || {};
+      const earned = {};
+      for (const item of historyList) {
+        if (item.type === 'dom_win') earned.domesticCups = Number(goals.domesticCups?.prize) || 0;
+        if (item.type === 'intl_win') earned.internationalCup = Number(goals.internationalCup?.prize) || 0;
+        if (item.type === 'league_win') earned.league = Number(goals.league?.prize) || 0;
+        if (item.type === 'goal_league_yes') earned.masterLeague = Number(goals.masterLeague?.prize) || 0;
+      }
+      coach.earnedBonuses = earned;
+    }
+
+    async function updateCoachMatchStats(type, direction = 1) {
+      const outcomeMap = {
+        win: 'won',
+        derby_win: 'won',
+        draw: 'drawn',
+        derby_draw: 'drawn',
+        loss: 'lost',
+        derby_loss: 'lost'
+      };
+      const field = outcomeMap[type];
+      if (!field || !coach || !coach.name) return;
+
+      const stats = (await dbGet('state', 'coachMatchStats')) || {};
+      const key = String(coach.name).trim();
+      if (!stats[key]) {
+        stats[key] = { played: 0, won: 0, drawn: 0, lost: 0 };
+      }
+
+      stats[key].played = Math.max(0, (Number(stats[key].played) || 0) + direction);
+      stats[key][field] = Math.max(0, (Number(stats[key][field]) || 0) + direction);
+
+      await dbPut('state', stats, 'coachMatchStats');
+    }
+
+    function renderLiveParameters() {
+      document.getElementById('live-env').textContent = fmtVal(coach.environment);
+      document.getElementById('live-board').textContent = fmtVal(coach.board);
+      document.getElementById('live-project').textContent = fmtVal(coach.project);
+    }
+
+    function renderBonusSummary() {
+      const m = coach.earnedBonuses || {};
+      const items = [];
+      if (m.masterLeague) items.push(`Obiettivo Master League (${formatMoney(m.masterLeague)})`);
+      if (m.league) items.push(`Campionato (${formatMoney(m.league)})`);
+      if (m.internationalCup) items.push(`Coppa Internazionale (${formatMoney(m.internationalCup)})`);
+      if (m.domesticCups) items.push(`Coppe Nazionali (${formatMoney(m.domesticCups)})`);
+
+      document.getElementById('accrued-bonuses-text').textContent = items.length
+        ? items.join(' • ')
+        : 'Nessun bonus maturato finora.';
+      document.getElementById('accrued-bonuses-total').textContent = formatMoney(getAccruedBonusTotal(coach));
+    }
+
+    function renderHistory() {
+      const tbody = document.getElementById('results-history');
+      const delBtn = document.getElementById('btn-delete-last-result');
+      delBtn.disabled = historyList.length === 0;
+
+      if (!historyList.length) {
+        tbody.innerHTML = '<tr><td colspan="3" class="muted">Nessun risultato registrato.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = historyList.map((h, idx) => `
+        <tr>
+          <td>${historyList.length - idx}</td>
+          <td><strong>${h.label}</strong> ${idx === 0 ? '<span class="badge badge-lock" style="margin-left:6px;">Ultimo</span>' : ''}</td>
+          <td>${h.contestazione ? '<span class="badge badge-no">In Contestazione</span>' : '<span class="badge badge-ok">Regime Ordinario</span>'}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function resetCoachDefaultsInList() {
+      const list = await getCoaches();
+      const idx = list.findIndex(x => x.id === coach.id);
+      if (idx !== -1) {
+        list[idx].environment = list[idx].defaultEnvironment ?? coach.defaultEnvironment ?? list[idx].environment ?? 5;
+        list[idx].board = list[idx].defaultBoard ?? coach.defaultBoard ?? list[idx].board ?? 5;
+        list[idx].project = list[idx].defaultProject ?? coach.defaultProject ?? list[idx].project ?? 5;
+        await saveCoaches(list);
+      }
+    }
+
+    async function syncCoachState() {
+      club.currentCoach = coach;
+      await saveClub(club);
+
+      const list = await getCoaches();
+      const i = list.findIndex(x => x.id === coach.id);
+      if (i !== -1) {
+        list[i] = {
+          ...list[i],
+          environment: coach.environment,
+          board: coach.board,
+          project: coach.project
+        };
+        await saveCoaches(list);
+      }
+
+      await dbPut('state', historyList, 'coachMatchLog_' + coach.id);
+      await dbPut('state', coach.id, 'lastResultsCoachId');
+    }
+
+    async function addTrophyToPalmares(title) {
+      const currentTrophies = (await dbGet('state', 'trophiesLog')) || [];
+      currentTrophies.unshift({
+        id: 'tr_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        title,
+        season: club.season || '2019-2020',
+        coach: coach.name || 'Mister'
+      });
+      await dbPut('state', currentTrophies, 'trophiesLog');
+    }
+
+    async function init() {
+      club = await getClub();
+      coach = club.currentCoach;
+      if (!coach) {
+        window.location.href = 'club.html';
+        return;
+      }
+
+      const lastCoachId = await dbGet('state', 'lastResultsCoachId');
+      if (lastCoachId && lastCoachId !== coach.id) {
+        historyList = [];
+        await dbPut('state', [], 'coachMatchLog_' + coach.id);
+      } else {
+        historyList = (await dbGet('state', 'coachMatchLog_' + coach.id)) || [];
+      }
+      await dbPut('state', coach.id, 'lastResultsCoachId');
+
+      coach.environment = clamp010(coach.environment ?? 5);
+      coach.board = clamp010(coach.board ?? 5);
+      coach.project = clamp010(coach.project ?? 5);
+      if (!coach.earnedBonuses) coach.earnedBonuses = {};
+
+      const tacticSrc = coach.tacticPlain || SVG_TACTIC_PLACEHOLDER;
+      document.getElementById('res-header').textContent = `RISULTATI ALLENATORE — ${coach.name.toUpperCase()}`;
+      document.getElementById('coach-subtitle').textContent = `${coach.name} • Modulo ${coach.formation || '4-3-3'} • Stagione ${club.season}`;
+      document.getElementById('fixed-tactic-img').src = tacticSrc;
+
+      const openZoom = () => {
+        document.getElementById('lightbox-img').src = tacticSrc;
+        document.getElementById('lightbox').classList.add('open');
+      };
+      document.getElementById('fixed-tactic-img').onclick = openZoom;
+      document.getElementById('btn-zoom-tactic').onclick = openZoom;
+      document.getElementById('btn-close-lightbox').onclick = () => document.getElementById('lightbox').classList.remove('open');
+
+      updateContestazioneUI();
+      renderLiveParameters();
+      renderBonusSummary();
+      renderHistory();
+    }
+
+    function updateContestazioneUI() {
+      const inContestazione = Number(coach.environment) <= 0;
+      const alertBox = document.getElementById('contestazione-alert');
+      if (inContestazione) alertBox.classList.add('active');
+      else alertBox.classList.remove('active');
+    }
+
+    function computeDelta(type, inContestazione) {
+      let dEnv = 0, dBoard = 0, dProj = 0;
+      let label = '';
+
+      switch (type) {
+        case 'win':
+          label = 'Vittoria';
+          dEnv = 1; dBoard = 1; dProj = 0.5;
+          break;
+
+        case 'draw':
+          label = 'Pareggio';
+          if (inContestazione) { dEnv = 0; dBoard = -1.5; dProj = 0; }
+          else { dEnv = 0; dBoard = 0; dProj = 0.5; }
+          break;
+
+        case 'loss':
+          label = 'Sconfitta';
+          if (inContestazione) { dEnv = 0; dBoard = -3; dProj = -1.5; }
+          else { dEnv = -1; dBoard = -1; dProj = -1.5; }
+          break;
+
+        case 'derby_win':
+          label = 'Vittoria Derby';
+          if (inContestazione) { dEnv = 1.5; dBoard = 2; dProj = 0.5; }
+          else { dEnv = 2; dBoard = 1.5; dProj = 0.5; }
+          break;
+
+        case 'derby_draw':
+          label = 'Pareggio Derby';
+          if (inContestazione) { dEnv = 0; dBoard = -1; dProj = -1; }
+          else { dEnv = 1; dBoard = 1; dProj = 0.5; }
+          break;
+
+        case 'derby_loss':
+          label = 'Sconfitta Derby';
+          if (inContestazione) { dEnv = 0; dBoard = -3; dProj = -2; }
+          else { dEnv = -2; dBoard = -1.5; dProj = -1.5; }
+          break;
+
+        case 'dom_pass':
+          label = 'Passaggio Turno Coppe Nazionali';
+          dEnv = 0.5; dBoard = 0.5; dProj = 0.5;
+          break;
+
+        case 'dom_win':
+          label = 'Vittoria Coppa Nazionale';
+          dEnv = 1.5; dBoard = 1.5; dProj = 1;
+          break;
+
+        case 'dom_out':
+          label = 'Eliminazione Coppa Nazionale';
+          dEnv = -1; dBoard = -1; dProj = -1;
+          break;
+
+        case 'intl_pass':
+          label = 'Passaggio Turno Coppa Internazionale';
+          dEnv = 1; dBoard = 1; dProj = 0.5;
+          break;
+
+        case 'intl_win':
+          label = 'Vittoria Coppa Internazionale';
+          dEnv = 2; dBoard = 2; dProj = 1.5;
+          break;
+
+        case 'intl_out':
+          label = 'Eliminazione Coppa Internazionale';
+          dEnv = -1.5; dBoard = -1.5; dProj = -1;
+          break;
+
+        case 'league_win':
+          label = 'Vittoria Campionato';
+          dEnv = 2; dBoard = 2; dProj = 1.5;
+          break;
+
+        case 'goal_league_yes':
+          label = 'Obiettivo Campionato: SÌ';
+          dEnv = 1; dBoard = 1.5; dProj = 1;
+          break;
+
+        case 'goal_league_no':
+          label = 'Obiettivo Campionato: NO';
+          dEnv = -1.5; dBoard = -2; dProj = -1.5;
+          break;
+      }
+
+      return { dEnv, dBoard, dProj, label };
+    }
+
+    window.recordResult = async (type) => {
+      const inContestazione = Number(coach.environment) <= 0;
+      const prevEnv = clamp010(coach.environment ?? 5);
+      const prevBoard = clamp010(coach.board ?? 5);
+      const prevProject = clamp010(coach.project ?? 5);
+
+      const { dEnv, dBoard, dProj, label } = computeDelta(type, inContestazione);
+      const goals = coach.goals || {};
+
+      await updateCoachMatchStats(type, 1);
+
+      if (type === 'dom_win') {
+        coach.earnedBonuses.domesticCups = Number(goals.domesticCups?.prize) || 0;
+        await addTrophyToPalmares('Vittoria Coppa Nazionale');
+      }
+      if (type === 'intl_win') {
+        coach.earnedBonuses.internationalCup = Number(goals.internationalCup?.prize) || 0;
+        await addTrophyToPalmares('Vittoria Coppa Internazionale');
+      }
+      if (type === 'league_win') {
+        coach.earnedBonuses.league = Number(goals.league?.prize) || 0;
+        await addTrophyToPalmares('Vittoria Campionato');
+      }
+      if (type === 'goal_league_yes') {
+        coach.earnedBonuses.masterLeague = Number(goals.masterLeague?.prize) || 0;
+      }
+
+      coach.environment = clamp010(prevEnv + dEnv);
+      coach.board = clamp010(prevBoard + dBoard);
+      coach.project = clamp010(prevProject + dProj);
+
+      historyList.unshift({
+        type,
+        label,
+        contestazione: inContestazione,
+        prevState: {
+          environment: prevEnv,
+          board: prevBoard,
+          project: prevProject
+        }
+      });
+
+      renderLiveParameters();
+      updateContestazioneUI();
+      renderBonusSummary();
+      renderHistory();
+
+      if (coach.project <= 0) {
+        const bonuses = getAccruedBonusTotal(coach);
+        await resetCoachDefaultsInList();
+        await dbPut('state', [], 'coachMatchLog_' + coach.id);
+        club.wageBudget = Math.max(0, (Number(club.wageBudget) || 0) - bonuses);
+        club.currentCoach = null;
+        await saveClub(club);
+        alert(`DIMISSIONI AUTOMATICHE!\nIl progetto tecnico di ${coach.name} si è esaurito.\nVengono corrisposti esclusivamente i bonus maturati: ${formatMoney(bonuses)}.`);
+        window.location.href = 'club.html';
+        return;
+      }
+
+      if (coach.board <= 0) {
+        const salary = Number(coach.annualSalary) || 0;
+        const bonuses = getAccruedBonusTotal(coach);
+        const totalDue = salary + bonuses;
+        await resetCoachDefaultsInList();
+        await dbPut('state', [], 'coachMatchLog_' + coach.id);
+        club.wageBudget = Math.max(0, (Number(club.wageBudget) || 0) - totalDue);
+        club.currentCoach = null;
+        await saveClub(club);
+        alert(`ESONERO AUTOMATICO!\nLa dirigenza ha sollevato dall'incarico ${coach.name}.\nVengono corrisposti lo stipendio annuale (${formatMoney(salary)}) più i bonus maturati (${formatMoney(bonuses)}) = Totale ${formatMoney(totalDue)}.`);
+        window.location.href = 'club.html';
+        return;
+      }
+
+      await syncCoachState();
+    };
+
+    window.deleteLastResult = async () => {
+      if (!historyList.length) return;
+
+      const removed = historyList.shift();
+      await updateCoachMatchStats(removed.type, -1);
+
+      if (removed.prevState) {
+        coach.environment = clamp010(removed.prevState.environment);
+        coach.board = clamp010(removed.prevState.board);
+        coach.project = clamp010(removed.prevState.project);
+      } else {
+        const delta = computeDelta(removed.type, Boolean(removed.contestazione));
+        coach.environment = clamp010((Number(coach.environment) || 0) - delta.dEnv);
+        coach.board = clamp010((Number(coach.board) || 0) - delta.dBoard);
+        coach.project = clamp010((Number(coach.project) || 0) - delta.dProj);
+      }
+
+      recalculateBonusesFromHistory();
+      renderLiveParameters();
+      updateContestazioneUI();
+      renderBonusSummary();
+      renderHistory();
+      await syncCoachState();
+    };
+
+    init();
+  </script>
+</body>
+</html>

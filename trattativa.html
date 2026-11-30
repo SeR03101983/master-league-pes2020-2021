@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Master League — Trattativa Allenatore</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div class="brand" id="neg-title">TRATTATIVA</div>
+      <div class="nav-links">
+        <a href="allenatori.html" class="btn">Torna all'Elenco Allenatori</a>
+        <a href="club.html" class="btn">Torna al Club</a>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Contratto dell'Allenatore</h3>
+        <div class="media-box" style="height:260px; margin-bottom:12px;">
+          <img id="neg-contract-img" alt="Contratto">
+        </div>
+        <p class="muted">La lavagna tattica sarà sbloccata esclusivamente dopo la firma ufficiale dell'accordo.</p>
+      </div>
+
+      <div class="card">
+        <h3>Riepilogo Economico Trattativa</h3>
+        <table>
+          <tr><th>Bonus alla firma richiesto</th><td id="t-bonus-req"></td></tr>
+          <tr><th>Budget disponibile (Ingaggi)</th><td id="t-budget-avail"></td></tr>
+          <tr><th>Già offerto / pagato</th><td id="t-offered"></td></tr>
+          <tr><th>Importo ancora necessario</th><td id="t-remaining-req" style="font-weight:700;color:#fbbf24;"></td></tr>
+          <tr><th>Budget rimanente</th><td id="t-budget-left" style="font-weight:700;color:#4ade80;"></td></tr>
+        </table>
+
+        <div id="offer-box" style="margin-top:18px;">
+          <p id="offer-counter" style="font-weight:700; margin-bottom:8px;">Offerta numero 1 di 5 massime</p>
+          <div style="display:flex; gap:8px;">
+            <input type="number" id="offer-amount" placeholder="Importo offerta (€)" step="50000" style="flex:1;">
+            <button id="btn-add-offer" class="btn btn-primary">Aggiungi Offerta</button>
+          </div>
+        </div>
+
+        <div id="deal-ready-box" style="display:none; margin-top:18px; padding:14px; border:1px solid #16a34a; border-radius:10px; background:rgba(22,163,74,0.15);">
+          <p style="font-weight:700; color:#4ade80; margin-bottom:10px;">Offerta / Importo necessario raggiunto!</p>
+          <button id="btn-conclude-deal" class="btn btn-success">Concludi Accordo</button>
+        </div>
+
+        <div style="margin-top:18px; display:flex; gap:8px; flex-wrap:wrap;">
+          <button id="btn-renounce-deal" class="btn btn-danger" disabled>Rinuncia all'Accordo</button>
+          <a href="allenatori.html" class="btn">Torna all'Elenco Allenatori</a>
+          <a href="club.html" class="btn">Torna al Club</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Storico Offerte</h3>
+      <table>
+        <thead><tr><th>#</th><th>Importo Offerto</th><th>Esito</th></tr></thead>
+        <tbody id="offers-history"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    let club = null;
+    let coach = null;
+    let requiredTotal = 0;
+    let totalOffered = 0;
+    let offers = [];
+
+    async function init() {
+      club = await getClub();
+      const coaches = await getCoaches();
+      const targetId = await dbGet('state', 'activeNegotiationCoachId');
+      coach = coaches.find(c => c.id === targetId);
+
+      if (!coach) {
+        alert('Nessun allenatore selezionato per la trattativa.');
+        window.location.href = 'allenatori.html';
+        return;
+      }
+
+      document.getElementById('neg-title').textContent = `TRATTATIVA CON ${coach.name.toUpperCase()}`;
+      document.getElementById('neg-contract-img').src = coach.contractPlain || SVG_CONTRACT_PLACEHOLDER;
+
+      const rankIncluded = isClubRankingIncluded(club.clubRanking, coach.rankMin, coach.rankMax);
+      requiredTotal = rankIncluded ? 0 : (Number(coach.signingBonus) || 0);
+      document.getElementById('t-bonus-req').textContent = rankIncluded
+        ? 'NO (Ranking club idoneo — € 0)'
+        : `SÌ — ${formatMoney(requiredTotal)}`;
+
+      updateUI();
+    }
+
+    function updateUI() {
+      const remainingReq = Math.max(0, requiredTotal - totalOffered);
+      const budgetLeft = Math.max(0, club.wageBudget - totalOffered);
+
+      document.getElementById('t-budget-avail').textContent = formatMoney(club.wageBudget);
+      document.getElementById('t-offered').textContent = formatMoney(totalOffered);
+      document.getElementById('t-remaining-req').textContent = formatMoney(remainingReq);
+      document.getElementById('t-budget-left').textContent = formatMoney(budgetLeft);
+
+      const nextNum = Math.min(5, offers.length + 1);
+      document.getElementById('offer-counter').textContent = `Offerta numero ${nextNum} di 5 massime`;
+
+      document.getElementById('offers-history').innerHTML = offers.length
+        ? offers.map((o, i) => `<tr><td>${i + 1}</td><td>${formatMoney(o)}</td><td>Registrata</td></tr>`).join('')
+        : '<tr><td colspan="3" class="muted">Nessuna offerta inviata.</td></tr>';
+
+      const renounceBtn = document.getElementById('btn-renounce-deal');
+      renounceBtn.disabled = !(offers.length > 0 || remainingReq === 0);
+
+      if (remainingReq === 0) {
+        document.getElementById('offer-box').style.display = 'none';
+        document.getElementById('deal-ready-box').style.display = 'block';
+      } else if (offers.length >= 5) {
+        document.getElementById('offer-box').innerHTML = '<p style="color:#f87171;font-weight:700;">Hai raggiunto il limite massimo di 5 offerte. Trattativa fallita.</p>';
+      }
+    }
+
+    document.getElementById('btn-add-offer').onclick = () => {
+      if (offers.length >= 5) return;
+      const val = Number(document.getElementById('offer-amount').value) || 0;
+      if (val <= 0) return alert('Inserisci un importo valido.');
+      if (totalOffered + val > club.wageBudget) return alert('Budget ingaggi insufficiente!');
+
+      offers.push(val);
+      totalOffered += val;
+      document.getElementById('offer-amount').value = '';
+      updateUI();
+    };
+
+    document.getElementById('btn-renounce-deal').onclick = async () => {
+      const coaches = await getCoaches();
+      const idx = coaches.findIndex(c => c.id === coach.id);
+      if (idx !== -1) {
+        coaches[idx].unavailableUntilEndOfSeason = true;
+        await saveCoaches(coaches);
+      }
+      window.location.href = 'allenatori.html';
+    };
+
+    document.getElementById('btn-conclude-deal').onclick = async () => {
+      const prevCoach = club.currentCoach;
+      const coaches = await getCoaches();
+
+      if (prevCoach) {
+        const pIdx = coaches.findIndex(c => c.id === prevCoach.id);
+        if (pIdx !== -1) {
+          coaches[pIdx].environment = coaches[pIdx].defaultEnvironment ?? prevCoach.defaultEnvironment ?? coaches[pIdx].environment ?? 5;
+          coaches[pIdx].board = coaches[pIdx].defaultBoard ?? prevCoach.defaultBoard ?? coaches[pIdx].board ?? 5;
+          coaches[pIdx].project = coaches[pIdx].defaultProject ?? prevCoach.defaultProject ?? coaches[pIdx].project ?? 5;
+        }
+        await dbPut('state', [], 'coachMatchLog_' + prevCoach.id);
+      }
+
+      await saveCoaches(coaches);
+
+      const baseEnv = coach.defaultEnvironment ?? coach.environment ?? 5;
+      const baseBoard = coach.defaultBoard ?? coach.board ?? 5;
+      const baseProject = coach.defaultProject ?? coach.project ?? 5;
+
+      club.wageBudget = Math.max(0, club.wageBudget - totalOffered);
+      club.currentCoach = {
+        ...coach,
+        environment: baseEnv,
+        board: baseBoard,
+        project: baseProject,
+        defaultEnvironment: baseEnv,
+        defaultBoard: baseBoard,
+        defaultProject: baseProject,
+        hiredSeason: club.season,
+        paidBonus: totalOffered,
+        earnedBonuses: {}
+      };
+      await saveClub(club);
+      await dbPut('state', [], 'coachMatchLog_' + coach.id);
+      await dbPut('state', coach.id, 'lastResultsCoachId');
+      window.location.href = 'allenatore-ingaggiato.html';
+    };
+
+    init();
+  </script>
+</body>
+</html>

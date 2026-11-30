@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Master League — Club</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div class="brand" id="club-header">CLUB</div>
+      <div class="nav-links">
+        <a href="index.html" class="btn">Home</a>
+        <a href="dati-squadra.html" class="btn">Dati Squadra</a>
+        <a href="contabilita.html" class="btn btn-warning">Contabilità</a>
+        <a href="albo-d-oro.html" class="btn">Albo d'oro</a>
+        <button id="btn-reset-master-league" class="btn btn-danger">Cancella Master League</button>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <h3>Informazioni Societarie</h3>
+        <p><strong>Stagione:</strong> <span id="v-season"></span></p>
+        <p><strong>Manager:</strong> <span id="v-manager"></span></p>
+        <p><strong>Forza Squadra:</strong> <span id="v-strength"></span> / 5 ★</p>
+        <p><strong>Ranking Club:</strong> #<span id="v-ranking"></span></p>
+      </div>
+
+      <div class="card">
+        <h3>Finanze del Club</h3>
+        <p><strong>Budget Trasferimenti:</strong> <span id="v-transfer" style="color:#38bdf8;font-weight:700;"></span></p>
+        <p><strong>Budget Ingaggi:</strong> <span id="v-wage" style="color:#4ade80;font-weight:700;"></span></p>
+        <div style="margin-top:14px;">
+          <button id="btn-next-season" class="btn btn-warning">Concludi Stagione (+1 Anno)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Allenatore Attuale</h3>
+        <div id="v-coach-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-end-season" class="modal-backdrop">
+    <div class="modal">
+      <h2>Chiusura Stagione & Contratto Allenatore</h2>
+      <p id="end-season-summary" style="margin-bottom:14px; line-height:1.5;"></p>
+      <p class="muted" style="margin-bottom:16px;">Al termine della stagione puoi decidere se continuare con l'allenatore attuale oppure svincolarlo senza dover pagare alcun indennizzo aggiuntivo.</p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
+        <button id="btn-keep-coach" class="btn btn-success">Continua con l'Allenatore</button>
+        <button id="btn-release-coach" class="btn btn-danger">Svincola a Fine Stagione (Costo € 0)</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    let club = null;
+
+    function calcCoachSeasonDue(c) {
+      if (!c) return { salary: 0, bonuses: 0, total: 0 };
+      const salary = Number(c.annualSalary) || 0;
+      const m = c.earnedBonuses || {};
+      const bonuses = (Number(m.masterLeague) || 0)
+                    + (Number(m.league) || 0)
+                    + (Number(m.internationalCup) || 0)
+                    + (Number(m.domesticCups) || 0);
+      return { salary, bonuses, total: salary + bonuses };
+    }
+
+    function advanceSeasonLabel(seasonStr) {
+      const parts = (seasonStr || '2019-2020').split('-').map(Number);
+      if (parts.length === 2 && !isNaN(parts[0])) {
+        return `${parts[0] + 1}-${parts[1] + 1}`;
+      }
+      return seasonStr;
+    }
+
+    async function appendAccountingEntry(entry) {
+      const log = (await dbGet('state', 'accountingLog')) || [];
+      log.unshift({
+        id: 'acc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        date: new Date().toLocaleDateString('it-IT'),
+        season: club.season,
+        ...entry
+      });
+      await dbPut('state', log, 'accountingLog');
+    }
+
+    async function resetCoachInListToDefault(coachObj) {
+      if (!coachObj) return;
+      const coaches = await getCoaches();
+      const idx = coaches.findIndex(c => c.id === coachObj.id);
+      if (idx !== -1) {
+        coaches[idx].environment = coaches[idx].defaultEnvironment ?? coachObj.defaultEnvironment ?? coaches[idx].environment ?? 5;
+        coaches[idx].board = coaches[idx].defaultBoard ?? coachObj.defaultBoard ?? coaches[idx].board ?? 5;
+        coaches[idx].project = coaches[idx].defaultProject ?? coachObj.defaultProject ?? coaches[idx].project ?? 5;
+        await saveCoaches(coaches);
+      }
+    }
+
+    async function resetSeasonAvailability() {
+      const coaches = await getCoaches();
+      if (coaches.length) {
+        const updated = coaches.map(c => ({ ...c, unavailableUntilEndOfSeason: false }));
+        await saveCoaches(updated);
+      }
+    }
+
+    async function renderClub() {
+      club = await getClub();
+      document.getElementById('club-header').textContent = `${club.clubName.toUpperCase()} — STAGIONE ${club.season}`;
+      document.getElementById('v-season').textContent = club.season;
+      document.getElementById('v-manager').textContent = club.managerName;
+      document.getElementById('v-strength').textContent = club.teamStrength;
+      document.getElementById('v-ranking').textContent = club.clubRanking;
+      document.getElementById('v-transfer').textContent = formatMoney(club.transferBudget);
+      document.getElementById('v-wage').textContent = formatMoney(club.wageBudget);
+
+      const coachBox = document.getElementById('v-coach-box');
+      if (club.currentCoach) {
+        const contractSrc = club.currentCoach.contractPlain || SVG_CONTRACT_PLACEHOLDER;
+        coachBox.innerHTML = `
+          <p style="font-size:1.1rem;font-weight:700;color:#4ade80;margin-bottom:4px;">${club.currentCoach.name}</p>
+          <p class="muted" style="margin-bottom:10px;">Modulo: ${club.currentCoach.formation || '4-3-3'}</p>
+          <div style="margin-bottom:12px;">
+            <span class="muted" style="font-size:0.78rem; display:block; margin-bottom:4px;">Contratto</span>
+            <div class="media-box" style="height:150px;">
+              <img src="${contractSrc}" alt="Contratto Allenatore">
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+            <a href="allenatore-ingaggiato.html" class="btn btn-success">Scheda e Tattica</a>
+            <a href="risultati-allenatore.html" class="btn btn-primary">Risultati Allenatori</a>
+            <a href="allenatori.html" class="btn">Vai all'Elenco Allenatori</a>
+          </div>
+        `;
+      } else {
+        coachBox.innerHTML = `
+          <p class="muted">Nessun allenatore sotto contratto.</p>
+          <a href="allenatori.html" class="btn btn-primary" style="margin-top:10px;">Vai all'Elenco Allenatori</a>
+        `;
+      }
+    }
+
+    document.getElementById('btn-reset-master-league').onclick = async () => {
+      if (!confirm('Vuoi cancellare completamente la Master League e tornare ai Dati Squadra?')) return;
+
+      const allStateKeys = [
+        'club',
+        'activeNegotiationCoachId',
+        'accountingLog',
+        'accountingInitialBudgets',
+        'trophiesLog',
+        'coachMatchStats',
+        'lastResultsCoachId'
+      ];
+
+      for (const k of allStateKeys) {
+        await dbDelete('state', k);
+      }
+
+      const coaches = await getCoaches();
+      if (coaches.length) {
+        const cleanedCoaches = coaches.map(c => ({
+          ...c,
+          environment: c.defaultEnvironment ?? c.environment ?? 5,
+          board: c.defaultBoard ?? c.board ?? 5,
+          project: c.defaultProject ?? c.project ?? 5,
+          unavailableUntilEndOfSeason: false
+        }));
+        await saveCoaches(cleanedCoaches);
+        for (const c of cleanedCoaches) {
+          await dbDelete('state', 'coachMatchLog_' + c.id);
+        }
+      }
+
+      if (club && club.currentCoach && club.currentCoach.id) {
+        await dbDelete('state', 'coachMatchLog_' + club.currentCoach.id);
+      }
+
+      window.location.href = 'dati-squadra.html';
+    };
+
+    document.getElementById('btn-next-season').onclick = async () => {
+      if (!club.currentCoach) {
+        club.season = advanceSeasonLabel(club.season);
+        await saveClub(club);
+        await resetSeasonAvailability();
+        renderClub();
+        return;
+      }
+
+      const c = club.currentCoach;
+      const due = calcCoachSeasonDue(c);
+      document.getElementById('end-season-summary').innerHTML = `
+        Chiusura stagione <strong>${club.season}</strong> per <strong>${c.name}</strong>:<br>
+        • Stipendio annuale: <strong>${formatMoney(due.salary)}</strong><br>
+        • Bonus maturati nella stagione: <strong>${formatMoney(due.bonuses)}</strong><br>
+        • Totale corrisposto dal budget ingaggi: <strong style="color:#4ade80;">${formatMoney(due.total)}</strong>
+      `;
+      document.getElementById('modal-end-season').classList.add('open');
+    };
+
+    document.getElementById('btn-keep-coach').onclick = async () => {
+      const c = club.currentCoach;
+      const due = calcCoachSeasonDue(c);
+      if (due.total > 0) {
+        await appendAccountingEntry({
+          type: 'uscita',
+          description: `Chiusura stagione ${club.season} — Stipendio e bonus a ${c.name}`,
+          amount: due.total,
+          wallet: 'ingaggi'
+        });
+      }
+      club.wageBudget = Math.max(0, (Number(club.wageBudget) || 0) - due.total);
+      club.season = advanceSeasonLabel(club.season);
+      club.currentCoach.earnedBonuses = {};
+
+      await dbPut('state', [], 'coachMatchLog_' + c.id);
+      await dbPut('state', c.id, 'lastResultsCoachId');
+
+      await saveClub(club);
+      await resetSeasonAvailability();
+      document.getElementById('modal-end-season').classList.remove('open');
+      renderClub();
+    };
+
+    document.getElementById('btn-release-coach').onclick = async () => {
+      const c = club.currentCoach;
+      const due = calcCoachSeasonDue(c);
+      if (due.total > 0) {
+        await appendAccountingEntry({
+          type: 'uscita',
+          description: `Chiusura stagione e svincolo ${c.name} (Stipendio + Bonus)`,
+          amount: due.total,
+          wallet: 'ingaggi'
+        });
+      }
+      club.wageBudget = Math.max(0, (Number(club.wageBudget) || 0) - due.total);
+      club.season = advanceSeasonLabel(club.season);
+
+      await resetCoachInListToDefault(c);
+      await dbPut('state', [], 'coachMatchLog_' + c.id);
+      club.currentCoach = null;
+
+      await saveClub(club);
+      await resetSeasonAvailability();
+      document.getElementById('modal-end-season').classList.remove('open');
+      renderClub();
+    };
+
+    renderClub();
+  </script>
+</body>
+</html>

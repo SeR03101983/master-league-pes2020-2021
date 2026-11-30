@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Master League — Esonero Allenatore</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .payout-box {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-top: 16px;
+    }
+    .payout-total {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: #fbbf24;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div class="brand" id="sack-header">ESONERO ALLENATORE</div>
+      <div class="nav-links">
+        <a href="risultati-allenatore.html" class="btn">Torna ai Risultati</a>
+        <a href="allenatore-ingaggiato.html" class="btn">Allenatore Ingaggiato</a>
+        <a href="club.html" class="btn">Torna al Club</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 id="sack-coach-name"></h2>
+      <p class="muted" id="sack-coach-sub"></p>
+
+      <h3 style="margin-top:18px; color:var(--accent);">Riepilogo Completo Valori Contratto e Bonus</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Voce Contrattuale</th>
+            <th>Valore Previsto</th>
+            <th>Stato nella Buonuscita</th>
+          </tr>
+        </thead>
+        <tbody id="contract-breakdown"></tbody>
+      </table>
+
+      <div class="payout-box">
+        <div><strong>Budget Ingaggi Attuale del Club:</strong> <span id="sack-club-budget" style="color:#38bdf8;font-weight:700;"></span></div>
+        <div style="margin-top:6px;"><strong>Calcolo Buonuscita (Stipendio Annuale + Bonus Maturati):</strong> <span id="sack-formula" class="muted"></span></div>
+        <div class="payout-total">Totale Buonuscita da Pagare: <span id="sack-total-due">€ 0</span></div>
+        <div id="sack-paid-banner" style="display:none; margin-top:12px; color:#4ade80; font-weight:700;"></div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px;">
+          <button id="btn-pay-severance" class="btn btn-danger btn-lg">Dai Buonuscita all'Allenatore</button>
+          <a href="risultati-allenatore.html" class="btn">Annulla e Torna ai Risultati</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    let club = null;
+    let coach = null;
+    let totalSeverancePayout = 0;
+
+    async function init() {
+      club = await getClub();
+      coach = club.currentCoach;
+      if (!coach) {
+        window.location.href = 'club.html';
+        return;
+      }
+
+      const salary = Number(coach.annualSalary) || 0;
+      const signingBonus = Number(coach.signingBonus) || 0;
+      const goals = coach.goals || {};
+      const earned = coach.earnedBonuses || {};
+
+      const mlPrize = Number(goals.masterLeague?.prize) || 0;
+      const leaguePrize = Number(goals.league?.prize) || 0;
+      const intlPrize = Number(goals.internationalCup?.prize) || 0;
+      const domPrize = Number(goals.domesticCups?.prize) || 0;
+
+      const earnedMl = Number(earned.masterLeague) || 0;
+      const earnedLeague = Number(earned.league) || 0;
+      const earnedIntl = Number(earned.internationalCup) || 0;
+      const earnedDom = Number(earned.domesticCups) || 0;
+
+      const totalEarnedBonuses = earnedMl + earnedLeague + earnedIntl + earnedDom;
+      totalSeverancePayout = salary + totalEarnedBonuses;
+
+      document.getElementById('sack-header').textContent = `ESONERO ALLENATORE — ${coach.name.toUpperCase()}`;
+      document.getElementById('sack-coach-name').textContent = coach.name;
+      document.getElementById('sack-coach-sub').textContent = `Modulo: ${coach.formation || '4-3-3'} • Stagione: ${club.season}`;
+
+      const rows = [
+        {
+          label: 'Ingaggio Annuale',
+          val: formatMoney(salary),
+          status: '<span class="badge badge-no">Incluso nella buonuscita</span>'
+        },
+        {
+          label: 'Bonus alla Firma',
+          val: formatMoney(signingBonus),
+          status: '<span class="muted">Già gestito all\'ingaggio</span>'
+        },
+        {
+          label: `Bonus Obiettivo Master League (${goals.masterLeague?.label || 'Obiettivo ML'})`,
+          val: formatMoney(mlPrize),
+          status: earnedMl > 0
+            ? `<span class="badge badge-ok">Maturato (${formatMoney(earnedMl)})</span>`
+            : '<span class="muted">Non maturato (€ 0)</span>'
+        },
+        {
+          label: `Bonus Vittoria Campionato (${goals.league?.label || 'Campionato'})`,
+          val: formatMoney(leaguePrize),
+          status: earnedLeague > 0
+            ? `<span class="badge badge-ok">Maturato (${formatMoney(earnedLeague)})</span>`
+            : '<span class="muted">Non maturato (€ 0)</span>'
+        },
+        {
+          label: `Bonus Vittoria Coppa Internazionale (${goals.internationalCup?.label || 'Coppa Internazionale'})`,
+          val: formatMoney(intlPrize),
+          status: earnedIntl > 0
+            ? `<span class="badge badge-ok">Maturato (${formatMoney(earnedIntl)})</span>`
+            : '<span class="muted">Non maturato (€ 0)</span>'
+        },
+        {
+          label: `Bonus Vittorie Coppe Nazionali (${goals.domesticCups?.label || 'Coppe Nazionali'})`,
+          val: formatMoney(domPrize),
+          status: earnedDom > 0
+            ? `<span class="badge badge-ok">Maturato (${formatMoney(earnedDom)})</span>`
+            : '<span class="muted">Non maturato (€ 0)</span>'
+        }
+      ];
+
+      document.getElementById('contract-breakdown').innerHTML = rows
+        .map(r => `<tr><td><strong>${r.label}</strong></td><td>${r.val}</td><td>${r.status}</td></tr>`)
+        .join('');
+
+      document.getElementById('sack-club-budget').textContent = formatMoney(club.wageBudget);
+      document.getElementById('sack-formula').textContent = `${formatMoney(salary)} (Ingaggio Annuale) + ${formatMoney(totalEarnedBonuses)} (Bonus Maturati)`;
+      document.getElementById('sack-total-due').textContent = formatMoney(totalSeverancePayout);
+    }
+
+    document.getElementById('btn-pay-severance').onclick = async () => {
+      const currentBudget = Number(club.wageBudget) || 0;
+      const newBudget = Math.max(0, currentBudget - totalSeverancePayout);
+
+      const coaches = await getCoaches();
+      const idx = coaches.findIndex(c => c.id === coach.id);
+      if (idx !== -1) {
+        coaches[idx].environment = coaches[idx].defaultEnvironment ?? coach.defaultEnvironment ?? coaches[idx].environment ?? 5;
+        coaches[idx].board = coaches[idx].defaultBoard ?? coach.defaultBoard ?? coaches[idx].board ?? 5;
+        coaches[idx].project = coaches[idx].defaultProject ?? coach.defaultProject ?? coaches[idx].project ?? 5;
+        await saveCoaches(coaches);
+      }
+
+      await dbPut('state', [], 'coachMatchLog_' + coach.id);
+
+      club.wageBudget = newBudget;
+      club.currentCoach = null;
+      await saveClub(club);
+
+      document.getElementById('sack-club-budget').textContent = formatMoney(newBudget);
+      const banner = document.getElementById('sack-paid-banner');
+      banner.style.display = 'block';
+      banner.textContent = `Buonuscita di ${formatMoney(totalSeverancePayout)} corrisposta a ${coach.name}. Allenatore esonerato!`;
+      document.getElementById('btn-pay-severance').disabled = true;
+
+      setTimeout(() => {
+        window.location.href = 'club.html';
+      }, 1100);
+    };
+
+    init();
+  </script>
+</body>
+</html>

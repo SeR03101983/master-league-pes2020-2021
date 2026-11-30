@@ -13,6 +13,7 @@
       <div class="nav-links">
         <a href="club.html" class="btn">Torna al Club</a>
         <a href="dati-squadra.html" class="btn">Dati Squadra</a>
+        <button id="btn-fetch-github" class="btn btn-success">☁️ Importa Allenatori da GitHub</button>
         <label class="btn" style="cursor:pointer;">
           Importa .DAT
           <input type="file" id="import-coaches-dat" accept=".dat,.json" hidden>
@@ -65,6 +66,11 @@
 
   <script src="app.js"></script>
   <script>
+    const GITHUB_OWNER = 'SeR03101983';
+    const GITHUB_REPO = 'master-league-pes2020-2021';
+    const GITHUB_BRANCH = 'main';
+    const GITHUB_FOLDER = 'database';
+
     let club = null;
     let coaches = [];
     let currentPage = 1;
@@ -165,7 +171,7 @@
 
       const grid = document.getElementById('coaches-grid');
       if (!slice.length) {
-        grid.innerHTML = '<div class="card"><p class="muted">Nessun allenatore presente. Importa un file .DAT.</p></div>';
+        grid.innerHTML = '<div class="card"><p class="muted">Nessun allenatore presente. Importa da GitHub o carica un file .DAT.</p></div>';
         return;
       }
 
@@ -304,18 +310,79 @@
       window.location.href = 'trattativa.html';
     };
 
+    async function applyImportedList(imported) {
+      if (!Array.isArray(imported)) throw new Error('Nessuna lista allenatori valida trovata.');
+      await loadPersistentUnlocks();
+      coaches = imported;
+      await applyPersistentUnlocksToList(coaches);
+      await saveCoaches(coaches);
+      currentPage = 1;
+      renderPage();
+    }
+
+    function parseDatContent(rawText) {
+      try {
+        return JSON.parse(rawText);
+      } catch (_) {
+        if (typeof decodeDatText === 'function') {
+          return decodeDatText(rawText);
+        }
+        throw new Error('Formato file .DAT non valido.');
+      }
+    }
+
+    async function resolveGithubDatUrl() {
+      const apiUrl = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/contents/${GITHUB_FOLDER}?ref=${GITHUB_BRANCH}&t=${Date.now()}`;
+      const res = await fetch(apiUrl, { cache: 'no-store' });
+      if (!res.ok) {
+        throw new Error(`Impossibile leggere la cartella su GitHub (HTTP ${res.status})`);
+      }
+      const items = await res.json();
+      if (!Array.isArray(items) || !items.length) {
+        throw new Error('La cartella database su GitHub è vuota.');
+      }
+      const datFile = items.find(item => item.type === 'file' && /\.dat$/i.test(item.name))
+                   || items.find(item => item.type === 'file' && /\.(json|txt)$/i.test(item.name));
+      if (!datFile || !datFile.download_url) {
+        throw new Error('Nessun file .DAT trovato nella cartella database su GitHub.');
+      }
+      return datFile.download_url;
+    }
+
+    document.getElementById('btn-fetch-github').onclick = async () => {
+      const btn = document.getElementById('btn-fetch-github');
+      const originalText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '⏳ Scaricamento da GitHub...';
+
+      try {
+        const downloadUrl = await resolveGithubDatUrl();
+        const sep = downloadUrl.includes('?') ? '&' : '?';
+        const fileRes = await fetch(`${downloadUrl}${sep}t=${Date.now()}`, { cache: 'no-store' });
+        if (!fileRes.ok) {
+          throw new Error(`Errore durante il download del file .DAT (HTTP ${fileRes.status})`);
+        }
+
+        const rawText = await fileRes.text();
+        const data = parseDatContent(rawText);
+        const imported = Array.isArray(data) ? data : data.coaches;
+        await applyImportedList(imported);
+        alert(`Database scaricato e salvato in locale! Importati ${coaches.length} allenatori.`);
+      } catch (err) {
+        alert('Errore importazione da GitHub: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = originalText;
+      }
+    };
+
     document.getElementById('import-coaches-dat').onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
       try {
         const data = await readDatFile(file);
         const imported = Array.isArray(data) ? data : data.coaches;
-        if (!Array.isArray(imported)) throw new Error('Nessuna lista allenatori valida nel file .DAT');
-        coaches = imported;
-        await applyPersistentUnlocksToList(coaches);
-        await saveCoaches(coaches);
-        currentPage = 1;
-        renderPage();
+        await applyImportedList(imported);
         alert(`Importati con successo ${coaches.length} allenatori!`);
       } catch (err) {
         alert(err.message);

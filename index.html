@@ -113,13 +113,8 @@
       color: #fff;
     }
 
-    .app-section {
-      display: none;
-    }
-
-    .app-section.active {
-      display: block;
-    }
+    .app-section { display: none; }
+    .app-section.active { display: block; }
 
     .btn {
       display: inline-flex;
@@ -143,10 +138,7 @@
       transform: translateY(-1px);
     }
 
-    .btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
     .btn-primary { background: var(--primary); border-color: var(--primary); }
     .btn-success { background: var(--success); border-color: var(--success); }
@@ -179,7 +171,8 @@
     .muted { color: var(--muted); font-size: 0.9rem; }
 
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; align-items: start; }
-    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
 
     .form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
     .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px; }
@@ -387,6 +380,39 @@
     }
     .payout-total { font-size: 1.45rem; font-weight: 800; color: #fbbf24; margin-top: 8px; }
     .guide-box p { line-height: 1.65; margin-bottom: 14px; color: #e2e8f0; white-space: pre-line; }
+
+    /* Box Utile / Perdita Esercizio */
+    .pnl-card {
+      background: #0f172a;
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+    .pnl-card.pnl-positive {
+      border-color: #22c55e;
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.14), rgba(15, 23, 42, 0.96));
+    }
+    .pnl-card.pnl-negative {
+      border-color: #ef4444;
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.14), rgba(15, 23, 42, 0.96));
+    }
+    .pnl-card.pnl-neutral {
+      border-color: #fbbf24;
+      background: linear-gradient(135deg, rgba(251, 191, 36, 0.12), rgba(15, 23, 42, 0.96));
+    }
+    .pnl-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .pnl-main-val {
+      font-size: 1.5rem;
+      font-weight: 800;
+    }
 
     /* Stili Scouting */
     .subtabs { display: flex; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
@@ -641,7 +667,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         <div id="coaches-grid" class="grid-3"></div>
       </div>
 
-<!-- PAGINA: TRATTATIVA -->
+      <!-- PAGINA: TRATTATIVA -->
       <div id="ml-page-trattativa" class="ml-page" style="display:none;">
         <div class="topbar">
           <div class="brand" id="neg-title">TRATTATIVA</div>
@@ -913,7 +939,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         </div>
       </div>
 
-      <!-- PAGINA: CONTABILITÀ -->
+      <!-- PAGINA: CONTABILITÀ (AGGIORNATA) -->
       <div id="ml-page-contabilita" class="ml-page" style="display:none;">
         <div class="topbar">
           <div class="brand" id="acc-header">CONTABILITÀ DEL CLUB</div>
@@ -922,19 +948,36 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
           </div>
         </div>
 
-        <div class="grid-3">
+        <div class="grid-4">
           <div class="card">
             <h3>Budget Trasferimenti</h3>
-            <p id="acc-transfer" style="font-size:1.35rem; font-weight:800; color:#38bdf8;"></p>
+            <p id="acc-transfer" style="font-size:1.3rem; font-weight:800; color:#38bdf8;"></p>
           </div>
           <div class="card">
             <h3>Budget Ingaggi</h3>
-            <p id="acc-wage" style="font-size:1.35rem; font-weight:800; color:#4ade80;"></p>
+            <p id="acc-wage" style="font-size:1.3rem; font-weight:800; color:#4ade80;"></p>
+          </div>
+          <div class="card">
+            <h3>Totale Entrate Registrate</h3>
+            <p id="acc-in-total" style="font-size:1.3rem; font-weight:800; color:#4ade80;"></p>
           </div>
           <div class="card">
             <h3>Totale Uscite Registrate</h3>
-            <p id="acc-out-total" style="font-size:1.35rem; font-weight:800; color:#f87171;"></p>
+            <p id="acc-out-total" style="font-size:1.3rem; font-weight:800; color:#f87171;"></p>
           </div>
+        </div>
+
+        <!-- NUOVO RIQUADRO: UTILE / PERDITA ESERCIZIO DI BILANCIO ATTUALE -->
+        <div id="acc-pnl-box" class="pnl-card pnl-neutral">
+          <div class="pnl-top">
+            <div>
+              <h3 style="margin:0 0 4px 0;">Utile / Perdita Esercizio di Bilancio Attuale</h3>
+              <p class="muted" style="margin:0;">Confronto diretto tra Totale Entrate e Totale Uscite registrate a bilancio</p>
+            </div>
+            <span id="acc-pnl-badge" class="badge badge-amber">PAREGGIO</span>
+          </div>
+          <div id="acc-pnl-value" class="pnl-main-val" style="color:#fbbf24;">€ 0</div>
+          <p id="acc-pnl-compare" style="margin-top:8px; font-size:0.92rem; color:#e2e8f0;"></p>
         </div>
 
         <div class="card">
@@ -1343,7 +1386,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       </div>
     </div>
 
- <!-- MODALI MASTER LEAGUE -->
+    <!-- MODALI MASTER LEAGUE -->
     <div id="modal-ml" class="modal-backdrop">
       <div class="modal">
         <h2 id="modal-ml-title">Gestione Salvataggi Master League</h2>
@@ -1481,12 +1524,8 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         if (key !== undefined) store.put(value, key);
         else store.put(value);
         tx.oncomplete = () => resolve(true);
-        tx.onerror = () => reject(reqError(tx));
+        tx.onerror = () => reject(tx.error || new Error('Errore transazione IndexedDB'));
       });
-    }
-
-    function reqError(tx) {
-      return tx.error || new Error('Errore transazione IndexedDB');
     }
 
     async function dbGetAll(storeName) {
@@ -2748,7 +2787,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       setTimeout(() => showMlPage('club'), 1000);
     };
 
-    // --- CONTABILITÀ ---
+    // --- CONTABILITÀ (AGGIORNATA CON TOTALE ENTRATE E UTILE/PERDITA) ---
     let accEntries = [];
     let initialBudgets = null;
 
@@ -2758,10 +2797,47 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       document.getElementById('acc-wage').textContent = formatMoney(mlClub.wageBudget);
       document.getElementById('btn-delete-last-entry').disabled = accEntries.length === 0;
 
+      const totalIn = accEntries
+        .filter(e => e.type === 'entrata')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+
       const totalOut = accEntries
         .filter(e => e.type === 'uscita')
         .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+
+      document.getElementById('acc-in-total').textContent = formatMoney(totalIn);
       document.getElementById('acc-out-total').textContent = formatMoney(totalOut);
+
+      const netBalance = totalIn - totalOut;
+      const pnlBox = document.getElementById('acc-pnl-box');
+      const pnlBadge = document.getElementById('acc-pnl-badge');
+      const pnlVal = document.getElementById('acc-pnl-value');
+      const pnlCompare = document.getElementById('acc-pnl-compare');
+
+      pnlBox.classList.remove('pnl-positive', 'pnl-negative', 'pnl-neutral');
+
+      if (netBalance > 0) {
+        pnlBox.classList.add('pnl-positive');
+        pnlBadge.className = 'badge badge-ok';
+        pnlBadge.textContent = 'BILANCIO POSITIVO • UTILE D\'ESERCIZIO';
+        pnlVal.style.color = '#4ade80';
+        pnlVal.textContent = `+ ${formatMoney(netBalance)} (Utile)`;
+        pnlCompare.textContent = `Le Entrate (${formatMoney(totalIn)}) superano le Uscite (${formatMoney(totalOut)}) di ${formatMoney(netBalance)}. Siamo in POSITIVO.`;
+      } else if (netBalance < 0) {
+        pnlBox.classList.add('pnl-negative');
+        pnlBadge.className = 'badge badge-no';
+        pnlBadge.textContent = 'BILANCIO NEGATIVO • PERDITA D\'ESERCIZIO';
+        pnlVal.style.color = '#f87171';
+        pnlVal.textContent = `- ${formatMoney(Math.abs(netBalance))} (Perdita)`;
+        pnlCompare.textContent = `Le Uscite (${formatMoney(totalOut)}) superano le Entrate (${formatMoney(totalIn)}) di ${formatMoney(Math.abs(netBalance))}. Siamo in NEGATIVO.`;
+      } else {
+        pnlBox.classList.add('pnl-neutral');
+        pnlBadge.className = 'badge badge-lock';
+        pnlBadge.textContent = 'BILANCIO IN PAREGGIO';
+        pnlVal.style.color = '#fbbf24';
+        pnlVal.textContent = `${formatMoney(0)} (Pareggio)`;
+        pnlCompare.textContent = `Le Entrate (${formatMoney(totalIn)}) e le Uscite (${formatMoney(totalOut)}) si equivalgono perfettamente.`;
+      }
 
       const tbody = document.getElementById('acc-table-body');
       if (!accEntries.length) {
@@ -3160,7 +3236,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
 
       const styleVerdictHtml = missingStats.length === 0
         ? `<div class="verdict-box verdict-ok"><strong>✅ IDONEO ALLO STILE "${styleName.toUpperCase()}"</strong><br>Tutte le statistiche chiave sono ≥ 75. Puoi impostare subito l'allenamento sullo stile di gioco <strong>${styleName}</strong>.</div>`
-        : `<div class="verdict-box verdict-warn"><strong>⚠️ RICHIEDE ALLENAMENTO MIRATO PRIMA DELLO STILE</strong><br>Il giocatore ha ${missingStats.length} voci sotto la soglia consigliata di 75.<br><strong>Piano d'azione:</strong><br>1. Imposta prima l'allenamento mirato su: <strong>${Array.from(requiredTrainings).join(' → ')}</strong> finché le voci non raggiungono 75.<br>2. Successivamente, passa all'allenamento stile di gioco <strong>${styleName}</strong>.</div>`;
+        : `<div class="verdict-box verdict-warn"><strong>⚠️ RICHIEDE ALLENAMENTO MIRATO PRIMA DELLO STILE</strong><br>Il giocatore ha ${missingStats.length} voci sotto la soglia consigliata di 75.<br><strong>Piano d'azione:</strong><br>1. Imposta prima l'allenamento mirato su: <strong>${Array.from(requiredTrainings).join(' → ')}</strong> finché le voci non raggiungono 75.<br>2. Successivamente, passare all'allenamento stile di gioco <strong>${styleName}</strong>.</div>`;
 
       const nonAffineCount = Array.from(document.querySelectorAll('.tactic-match')).filter(sel => sel.value === 'no').length;
       let tacticVerdictHtml = '';

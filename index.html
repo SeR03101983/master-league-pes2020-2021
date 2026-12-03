@@ -381,7 +381,6 @@
     .payout-total { font-size: 1.45rem; font-weight: 800; color: #fbbf24; margin-top: 8px; }
     .guide-box p { line-height: 1.65; margin-bottom: 14px; color: #e2e8f0; white-space: pre-line; }
 
-    /* Box Utile / Perdita Esercizio */
     .pnl-card {
       background: #0f172a;
       border: 2px solid var(--border);
@@ -412,6 +411,14 @@
     .pnl-main-val {
       font-size: 1.5rem;
       font-weight: 800;
+    }
+
+    .closure-history-box {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
     }
 
     /* Stili Scouting */
@@ -638,6 +645,11 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
             <h3>Allenatore Attuale</h3>
             <div id="v-coach-box"></div>
           </div>
+        </div>
+
+        <div id="club-last-closure-card" class="card" style="display:none;">
+          <h3>Ultima Chiusura Esercizio Registrata</h3>
+          <div id="club-last-closure-box"></div>
         </div>
       </div>
 
@@ -939,7 +951,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         </div>
       </div>
 
-      <!-- PAGINA: CONTABILITÀ (AGGIORNATA) -->
+      <!-- PAGINA: CONTABILITÀ -->
       <div id="ml-page-contabilita" class="ml-page" style="display:none;">
         <div class="topbar">
           <div class="brand" id="acc-header">CONTABILITÀ DEL CLUB</div>
@@ -967,7 +979,6 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
           </div>
         </div>
 
-        <!-- NUOVO RIQUADRO: UTILE / PERDITA ESERCIZIO DI BILANCIO ATTUALE -->
         <div id="acc-pnl-box" class="pnl-card pnl-neutral">
           <div class="pnl-top">
             <div>
@@ -1026,6 +1037,13 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
             </thead>
             <tbody id="acc-table-body"></tbody>
           </table>
+        </div>
+
+        <!-- STORICO CHIUSURE ESERCIZIO ANNUALI -->
+        <div class="card">
+          <h3>Storico Chiusure Esercizio di Bilancio</h3>
+          <p class="muted" style="margin-bottom:12px;">Riepilogo annuale salvato alla chiusura di ogni stagione con totali entrate/uscite, utile o perdita di esercizio e budget finali.</p>
+          <div id="season-closures-history"></div>
         </div>
       </div>
 
@@ -1431,9 +1449,9 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
 
     <div id="modal-end-season" class="modal-backdrop">
       <div class="modal">
-        <h2>Chiusura Stagione & Contratto Allenatore</h2>
-        <p id="end-season-summary" style="margin-bottom:14px; line-height:1.5;"></p>
-        <p class="muted" style="margin-bottom:16px;">Al termine della stagione puoi decidere se continuare con l'allenatore attuale oppure svincolarlo senza dover pagare alcun indennizzo aggiuntivo.</p>
+        <h2>Chiusura Esercizio & Contratto Allenatore</h2>
+        <p id="end-season-summary" style="margin-bottom:14px; line-height:1.55;"></p>
+        <p class="muted" style="margin-bottom:16px;">Confermando la chiusura verrà registrato l'esercizio annuale nello storico con totale entrate/uscite, utile o perdita e budget finali, e si aprirà il nuovo bilancio stagionale.</p>
         <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
           <button id="btn-keep-coach" class="btn btn-success">Continua con l'Allenatore</button>
           <button id="btn-release-coach" class="btn btn-danger">Svincola a Fine Stagione (Costo € 0)</button>
@@ -1599,6 +1617,10 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
 
     function formatMoney(val) {
       return '€ ' + Math.round(Number(val) || 0).toLocaleString('it-IT');
+    }
+
+    function formatSeasonSlash(seasonStr) {
+      return String(seasonStr || '2019-2020').replace(/-/g, '/');
     }
 
     function downloadDatFile(filename, payloadObj) {
@@ -1814,17 +1836,20 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
 
     document.getElementById('btn-close-ml').onclick = () => modalMl.classList.remove('open');
 
-    // --- CLUB ---
+    // --- CLUB & CHIUSURA ESERCIZIO STAGIONALE ---
     let mlClub = null;
+    let pendingSeasonDue = { salary: 0, bonuses: 0, clauses: 0, total: 0 };
+
     function calcCoachSeasonDue(c) {
-      if (!c) return { salary: 0, bonuses: 0, total: 0 };
+      if (!c) return { salary: 0, bonuses: 0, clauses: 0, total: 0 };
       const salary = Number(c.annualSalary) || 0;
       const m = c.earnedBonuses || {};
       const bonuses = (Number(m.masterLeague) || 0)
                     + (Number(m.league) || 0)
                     + (Number(m.internationalCup) || 0)
                     + (Number(m.domesticCups) || 0);
-      return { salary, bonuses, total: salary + bonuses };
+      const clauses = Number(c.seasonClauses ?? c.clausesAmount ?? c.contractClauses ?? 0) || 0;
+      return { salary, bonuses, clauses, total: salary + bonuses + clauses };
     }
 
     function advanceSeasonLabel(seasonStr) {
@@ -1866,6 +1891,118 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       }
     }
 
+    function renderClosureSummaryHtml(closure) {
+      const net = Number(closure.netResult) || 0;
+      const netLabel = net > 0
+        ? `<strong style="color:#4ade80;">+ ${formatMoney(net)} (Utile d'Esercizio)</strong>`
+        : net < 0
+          ? `<strong style="color:#f87171;">- ${formatMoney(Math.abs(net))} (Perdita d'Esercizio)</strong>`
+          : `<strong style="color:#fbbf24;">${formatMoney(0)} (Pareggio)</strong>`;
+
+      const coachLine = closure.coachName
+        ? `<div style="margin-bottom:8px;"><strong>Allenatore chiuso:</strong> ${closure.coachName} — Stipendio: <strong>${formatMoney(closure.coachSalary)}</strong> • Bonus/Clausole: <strong>${formatMoney((closure.coachBonuses || 0) + (closure.coachClauses || 0))}</strong> • Totale corrisposto: <strong style="color:#fbbf24;">${formatMoney(closure.coachTotalPaid)}</strong> (${closure.coachActionLabel || 'Confermato'})</div>`
+        : `<div style="margin-bottom:8px;"><strong>Allenatore:</strong> Nessun allenatore sotto contratto a fine esercizio</div>`;
+
+      return `
+        <div class="closure-history-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+            <strong style="font-size:1.05rem; color:var(--accent);">Chiusura Esercizio ${formatSeasonSlash(closure.season)}</strong>
+            <span class="badge badge-blue">Nuova Stagione: ${formatSeasonSlash(closure.nextSeason)}</span>
+          </div>
+          ${coachLine}
+          <div class="grid-2" style="gap:10px; font-size:0.9rem;">
+            <div><strong>Totale Entrate Registrate Annuali:</strong> <span style="color:#4ade80; font-weight:700;">${formatMoney(closure.totalIncome)}</span></div>
+            <div><strong>Totale Uscite Registrate Annuali:</strong> <span style="color:#f87171; font-weight:700;">${formatMoney(closure.totalExpense)}</span></div>
+            <div><strong>Risultato Esercizio:</strong> ${netLabel}</div>
+            <div><strong>Resoconto Budget alla Chiusura:</strong> Trasferimenti <strong style="color:#38bdf8;">${formatMoney(closure.finalTransferBudget)}</strong> • Ingaggi <strong style="color:#4ade80;">${formatMoney(closure.finalWageBudget)}</strong></div>
+          </div>
+        </div>
+      `;
+    }
+
+    async function executeSeasonClosure(keepCoach) {
+      const closedSeason = mlClub.season;
+      const nextSeason = advanceSeasonLabel(closedSeason);
+      const c = mlClub.currentCoach;
+      const due = c ? calcCoachSeasonDue(c) : { salary: 0, bonuses: 0, clauses: 0, total: 0 };
+
+      if (c && due.total > 0) {
+        const desc = due.clauses > 0
+          ? `Chiusura esercizio ${formatSeasonSlash(closedSeason)} — Ingaggio, bonus e clausole ${c.name}`
+          : `Chiusura esercizio ${formatSeasonSlash(closedSeason)} — Stipendio e bonus a ${c.name}`;
+        await appendAccountingEntry({
+          type: 'uscita',
+          description: desc,
+          amount: due.total,
+          wallet: 'ingaggi'
+        });
+      }
+
+      const updatedWageBudget = Math.max(0, (Number(mlClub.wageBudget) || 0) - due.total);
+      const currentTransferBudget = Number(mlClub.transferBudget) || 0;
+
+      // Calcolo totali entrate e uscite della stagione appena conclusa
+      const fullLog = (await dbGet('state', 'accountingLog')) || [];
+      const seasonEntries = fullLog.filter(e => (e.season || closedSeason) === closedSeason);
+      const totalIncome = seasonEntries
+        .filter(e => e.type === 'entrata')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const totalExpense = seasonEntries
+        .filter(e => e.type === 'uscita')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const netResult = totalIncome - totalExpense;
+
+      const closureRecord = {
+        id: 'close_' + Date.now(),
+        season: closedSeason,
+        nextSeason,
+        closedAt: new Date().toLocaleDateString('it-IT'),
+        coachName: c ? c.name : '',
+        coachSalary: due.salary,
+        coachBonuses: due.bonuses,
+        coachClauses: due.clauses,
+        coachTotalPaid: due.total,
+        coachActionLabel: c ? (keepCoach ? 'Confermato per la nuova stagione' : 'Svincolato a fine stagione') : '',
+        totalIncome,
+        totalExpense,
+        netResult,
+        finalTransferBudget: currentTransferBudget,
+        finalWageBudget: updatedWageBudget
+      };
+
+      const closuresLog = (await dbGet('state', 'seasonClosuresLog')) || [];
+      closuresLog.unshift(closureRecord);
+      await dbPut('state', closuresLog, 'seasonClosuresLog');
+
+      // Archivia i movimenti della stagione chiusa nello storico stagionale e avvia un nuovo esercizio pulito
+      const archivedBySeason = (await dbGet('state', 'archivedAccountingBySeason')) || {};
+      archivedBySeason[closedSeason] = seasonEntries;
+      await dbPut('state', archivedBySeason, 'archivedAccountingBySeason');
+
+      const remainingEntries = fullLog.filter(e => (e.season || closedSeason) !== closedSeason);
+      await dbPut('state', remainingEntries, 'accountingLog');
+
+      mlClub.wageBudget = updatedWageBudget;
+      mlClub.season = nextSeason;
+
+      if (c) {
+        if (keepCoach) {
+          mlClub.currentCoach.earnedBonuses = {};
+          await dbPut('state', [], 'coachMatchLog_' + c.id);
+          await dbPut('state', c.id, 'lastResultsCoachId');
+        } else {
+          await resetCoachInListToDefault(c);
+          await dbPut('state', [], 'coachMatchLog_' + c.id);
+          mlClub.currentCoach = null;
+        }
+      }
+
+      await saveClub(mlClub);
+      await resetSeasonAvailability();
+      document.getElementById('modal-end-season').classList.remove('open');
+      await renderClub();
+    }
+
     async function renderClub() {
       mlClub = await getClub();
       document.getElementById('club-header').textContent = `${mlClub.clubName.toUpperCase()} — STAGIONE ${mlClub.season}`;
@@ -1900,11 +2037,22 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
           <button class="btn btn-primary" style="margin-top:10px;" onclick="showMlPage('allenatori')">Vai all'Elenco Allenatori</button>
         `;
       }
+
+      const closuresLog = (await dbGet('state', 'seasonClosuresLog')) || [];
+      const lastClosureCard = document.getElementById('club-last-closure-card');
+      const lastClosureBox = document.getElementById('club-last-closure-box');
+      if (closuresLog.length > 0) {
+        lastClosureCard.style.display = 'block';
+        lastClosureBox.innerHTML = renderClosureSummaryHtml(closuresLog[0]);
+      } else {
+        lastClosureCard.style.display = 'none';
+        lastClosureBox.innerHTML = '';
+      }
     }
 
     document.getElementById('btn-reset-master-league').onclick = async () => {
       if (!confirm('Vuoi cancellare completamente la Master League e tornare ai Dati Squadra?')) return;
-      const allStateKeys = ['club', 'activeNegotiationCoachId', 'accountingLog', 'accountingInitialBudgets', 'trophiesLog', 'coachMatchStats', 'lastResultsCoachId'];
+      const allStateKeys = ['club', 'activeNegotiationCoachId', 'accountingLog', 'accountingInitialBudgets', 'seasonClosuresLog', 'archivedAccountingBySeason', 'trophiesLog', 'coachMatchStats', 'lastResultsCoachId'];
       for (const k of allStateKeys) await dbDelete('state', k);
 
       const list = await getCoaches();
@@ -1923,66 +2071,38 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
     };
 
     document.getElementById('btn-next-season').onclick = async () => {
-      if (!mlClub.currentCoach) {
-        mlClub.season = advanceSeasonLabel(mlClub.season);
-        await saveClub(mlClub);
-        await resetSeasonAvailability();
-        renderClub();
+      const c = mlClub.currentCoach;
+      pendingSeasonDue = c ? calcCoachSeasonDue(c) : { salary: 0, bonuses: 0, clauses: 0, total: 0 };
+
+      if (!c) {
+        document.getElementById('end-season-summary').innerHTML = `
+          Chiusura esercizio <strong>${formatSeasonSlash(mlClub.season)}</strong>.<br>
+          Nessun allenatore sotto contratto: verrà registrata la chiusura esercizio e si passerà alla stagione <strong>${formatSeasonSlash(advanceSeasonLabel(mlClub.season))}</strong>.
+        `;
+        document.getElementById('btn-keep-coach').textContent = 'Conferma Chiusura Stagione';
+        document.getElementById('btn-release-coach').style.display = 'none';
+        document.getElementById('modal-end-season').classList.add('open');
         return;
       }
-      const c = mlClub.currentCoach;
-      const due = calcCoachSeasonDue(c);
+
+      document.getElementById('btn-keep-coach').textContent = 'Continua con l\'Allenatore';
+      document.getElementById('btn-release-coach').style.display = 'inline-flex';
       document.getElementById('end-season-summary').innerHTML = `
-        Chiusura stagione <strong>${mlClub.season}</strong> per <strong>${c.name}</strong>:<br>
-        • Stipendio annuale: <strong>${formatMoney(due.salary)}</strong><br>
-        • Bonus maturati nella stagione: <strong>${formatMoney(due.bonuses)}</strong><br>
-        • Totale corrisposto dal budget ingaggi: <strong style="color:#4ade80;">${formatMoney(due.total)}</strong>
+        Chiusura esercizio <strong>${formatSeasonSlash(mlClub.season)}</strong> per <strong>${c.name}</strong>:<br>
+        • Stipendio annuale: <strong>${formatMoney(pendingSeasonDue.salary)}</strong><br>
+        • Bonus maturati nella stagione: <strong>${formatMoney(pendingSeasonDue.bonuses)}</strong><br>
+        • Eventuali clausole contrattuali: <strong>${formatMoney(pendingSeasonDue.clauses)}</strong><br>
+        • Totale corrisposto dal budget ingaggi: <strong style="color:#4ade80;">${formatMoney(pendingSeasonDue.total)}</strong>
       `;
       document.getElementById('modal-end-season').classList.add('open');
     };
 
     document.getElementById('btn-keep-coach').onclick = async () => {
-      const c = mlClub.currentCoach;
-      const due = calcCoachSeasonDue(c);
-      if (due.total > 0) {
-        await appendAccountingEntry({
-          type: 'uscita',
-          description: `Chiusura stagione ${mlClub.season} — Stipendio e bonus a ${c.name}`,
-          amount: due.total,
-          wallet: 'ingaggi'
-        });
-      }
-      mlClub.wageBudget = Math.max(0, (Number(mlClub.wageBudget) || 0) - due.total);
-      mlClub.season = advanceSeasonLabel(mlClub.season);
-      mlClub.currentCoach.earnedBonuses = {};
-      await dbPut('state', [], 'coachMatchLog_' + c.id);
-      await dbPut('state', c.id, 'lastResultsCoachId');
-      await saveClub(mlClub);
-      await resetSeasonAvailability();
-      document.getElementById('modal-end-season').classList.remove('open');
-      renderClub();
+      await executeSeasonClosure(true);
     };
 
     document.getElementById('btn-release-coach').onclick = async () => {
-      const c = mlClub.currentCoach;
-      const due = calcCoachSeasonDue(c);
-      if (due.total > 0) {
-        await appendAccountingEntry({
-          type: 'uscita',
-          description: `Chiusura stagione e svincolo ${c.name} (Stipendio + Bonus)`,
-          amount: due.total,
-          wallet: 'ingaggi'
-        });
-      }
-      mlClub.wageBudget = Math.max(0, (Number(mlClub.wageBudget) || 0) - due.total);
-      mlClub.season = advanceSeasonLabel(mlClub.season);
-      await resetCoachInListToDefault(c);
-      await dbPut('state', [], 'coachMatchLog_' + c.id);
-      mlClub.currentCoach = null;
-      await saveClub(mlClub);
-      await resetSeasonAvailability();
-      document.getElementById('modal-end-season').classList.remove('open');
-      renderClub();
+      await executeSeasonClosure(false);
     };
 
     // --- ELENCO ALLENATORI ---
@@ -2787,9 +2907,20 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       setTimeout(() => showMlPage('club'), 1000);
     };
 
-    // --- CONTABILITÀ (AGGIORNATA CON TOTALE ENTRATE E UTILE/PERDITA) ---
+    // --- CONTABILITÀ & STORICO CHIUSURE ---
     let accEntries = [];
+    let seasonClosures = [];
     let initialBudgets = null;
+
+    function renderSeasonClosuresHistory() {
+      const box = document.getElementById('season-closures-history');
+      if (!box) return;
+      if (!seasonClosures.length) {
+        box.innerHTML = '<p class="muted" style="margin:0;">Nessuna chiusura di esercizio registrata finora.</p>';
+        return;
+      }
+      box.innerHTML = seasonClosures.map(c => renderClosureSummaryHtml(c)).join('');
+    }
 
     function renderAccounting() {
       document.getElementById('acc-header').textContent = `CONTABILITÀ — ${mlClub.clubName.toUpperCase()} (${mlClub.season})`;
@@ -2841,26 +2972,29 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
 
       const tbody = document.getElementById('acc-table-body');
       if (!accEntries.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="muted">Nessun movimento registrato finora.</td></tr>';
-        return;
+        tbody.innerHTML = '<tr><td colspan="5" class="muted">Nessun movimento registrato nella stagione corrente.</td></tr>';
+      } else {
+        tbody.innerHTML = accEntries.map((e, idx) => {
+          const isIn = e.type === 'entrata';
+          return `
+            <tr>
+              <td>${e.season || mlClub.season}</td>
+              <td><strong>${e.description}</strong> ${idx === 0 ? '<span class="badge badge-lock" style="margin-left:6px;">Ultimo</span>' : ''}</td>
+              <td>${e.wallet === 'trasferimenti' ? 'Trasferimenti' : 'Ingaggi'}</td>
+              <td><span class="badge ${isIn ? 'badge-ok' : 'badge-no'}">${isIn ? 'Entrata' : 'Uscita'}</span></td>
+              <td style="font-weight:700; color:${isIn ? '#4ade80' : '#f87171'};">${isIn ? '+' : '-'}${formatMoney(e.amount)}</td>
+            </tr>
+          `;
+        }).join('');
       }
-      tbody.innerHTML = accEntries.map((e, idx) => {
-        const isIn = e.type === 'entrata';
-        return `
-          <tr>
-            <td>${e.season || mlClub.season}</td>
-            <td><strong>${e.description}</strong> ${idx === 0 ? '<span class="badge badge-lock" style="margin-left:6px;">Ultimo</span>' : ''}</td>
-            <td>${e.wallet === 'trasferimenti' ? 'Trasferimenti' : 'Ingaggi'}</td>
-            <td><span class="badge ${isIn ? 'badge-ok' : 'badge-no'}">${isIn ? 'Entrata' : 'Uscita'}</span></td>
-            <td style="font-weight:700; color:${isIn ? '#4ade80' : '#f87171'};">${isIn ? '+' : '-'}${formatMoney(e.amount)}</td>
-          </tr>
-        `;
-      }).join('');
+
+      renderSeasonClosuresHistory();
     }
 
     async function initContabilita() {
       mlClub = await getClub();
       accEntries = (await dbGet('state', 'accountingLog')) || [];
+      seasonClosures = (await dbGet('state', 'seasonClosuresLog')) || [];
       initialBudgets = await dbGet('state', 'accountingInitialBudgets');
       if (!initialBudgets) {
         initialBudgets = {
@@ -2928,8 +3062,11 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         mlClub.wageBudget = Number(initialBudgets.wageBudget) || 0;
       }
       accEntries = [];
+      seasonClosures = [];
       await saveClub(mlClub);
       await dbPut('state', accEntries, 'accountingLog');
+      await dbPut('state', seasonClosures, 'seasonClosuresLog');
+      await dbPut('state', {}, 'archivedAccountingBySeason');
       renderAccounting();
     };
 

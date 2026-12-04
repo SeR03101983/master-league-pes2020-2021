@@ -546,7 +546,7 @@
             <button id="btn-toggle-load" class="btn btn-success btn-lg">Carica Master League</button>
             <label class="btn btn-warning btn-lg" style="cursor:pointer;">
               📂 Importa File .DAT
-              <input type="file" id="input-home-import-dat" accept=".dat,.json,.txt" style="display:none;">
+              <input type="file" id="input-home-import-dat" accept=".dat,.json,.txt,*/*" style="display:none;">
             </label>
             <button class="btn btn-orange btn-lg" onclick="switchMainModule('scout')">Vai a Scouting Giocatori</button>
           </div>
@@ -665,7 +665,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
             <button id="btn-fetch-github" class="btn btn-success">☁️ Importa Allenatori da GitHub</button>
             <label class="btn btn-primary" style="cursor:pointer;">
               📂 Importa File .DAT
-              <input type="file" id="input-import-dat" accept=".dat,.json,.txt" style="display:none;">
+              <input type="file" id="input-import-dat" accept=".dat,.json,.txt,*/*" style="display:none;">
             </label>
             <button id="btn-clear-all" class="btn btn-danger">Svuota Lista</button>
           </div>
@@ -1426,7 +1426,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
             <button id="btn-export-ml-dat" class="btn btn-primary">Esporta File .DAT</button>
             <label class="btn btn-warning" style="cursor:pointer;">
               📂 Importa File .DAT
-              <input type="file" id="input-modal-import-dat" accept=".dat,.json,.txt" style="display:none;">
+              <input type="file" id="input-modal-import-dat" accept=".dat,.json,.txt,*/*" style="display:none;">
             </label>
           </div>
           <button id="btn-close-ml" class="btn">Chiudi</button>
@@ -1680,13 +1680,13 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         if (data.coachMatchStats && typeof data.coachMatchStats === 'object') await dbPut('state', data.coachMatchStats, 'coachMatchStats');
       }
 
-      await dbPut('state', {
+      await dbPut('savedLeagues', {
         id: 'ml_' + Date.now(),
         name: `${importedClub.clubName} (${importedClub.season})`,
         club: importedClub,
         coaches: Array.isArray(data.coaches) ? data.coaches : (await getCoaches()),
         savedAt: new Date().toISOString()
-      }, 'ml_imported_' + Date.now());
+      });
 
       if (currentMlPage === 'dati-squadra') await initDatiSquadra();
       if (modalMl && modalMl.classList.contains('open')) {
@@ -2773,21 +2773,21 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
     function computeDelta(type, inContestazione) {
       let dEnv = 0, dBoard = 0, dProj = 0, label = '';
       switch (type) {
-        case 'win': label = 'Vittoria'; dEnv = 0.10; dBoard = 0.10; dProj = 0.10; break;
-        case 'draw': label = 'Pareggio'; if (inContestazione) { dBoard = -0; } else { dProj = 0; } break;
-        case 'loss': label = 'Sconfitta'; if (inContestazione) { dBoard = -1.5; dProj = -1.5; } else { dEnv = -0.30; dBoard = -0.30; dProj = -0.30; } break;
-        case 'derby_win': label = 'Vittoria Derby'; if (inContestazione) { dEnv = 0.25; dBoard = 0.10; dProj = 0.10; } else { dEnv = 0.5; dBoard = 0.25; dProj = 0.10; } break;
-        case 'derby_draw': label = 'Pareggio Derby'; if (inContestazione) { dBoard = 0.10; dProj = 0.05; } else { dEnv = 0.25; dBoard = 0.10; dProj = 0.10; } break;
-        case 'derby_loss': label = 'Sconfitta Derby'; if (inContestazione) { dBoard = -3; dProj = -3; } else { dEnv = -0.5; dBoard = -0.5; dProj = -0.5; } break;
-        case 'dom_pass': label = 'Passaggio Turno Coppe Nazionali'; dEnv = 0.30; dBoard = 0.30; dProj = 0.15; break;
-        case 'dom_win': label = 'Vittoria Coppa Nazionale'; dEnv = 3; dBoard = 1.5; dProj = 1.5; break;
-        case 'dom_out': label = 'Eliminazione Coppa Nazionale'; dEnv = -2; dBoard = -2; dProj = -1; break;
-        case 'intl_pass': label = 'Passaggio Turno Coppa Internazionale'; dEnv = 0.5; dBoard = 0.5; dProj = 0.5; break;
+        case 'win': label = 'Vittoria'; dEnv = 0.5; dBoard = 0.25; dProj = 0.5; break;
+        case 'draw': label = 'Pareggio'; if (inContestazione) { dBoard = -1.5; } else { dProj = 0; } break;
+        case 'loss': label = 'Sconfitta'; if (inContestazione) { dBoard = -3; dProj = -1.5; } else { dEnv = -1; dBoard = -1; dProj = -1.5; } break;
+        case 'derby_win': label = 'Vittoria Derby'; if (inContestazione) { dEnv = 0.25; dBoard = 0.25; dProj = 0.25; } else { dEnv = 2; dBoard = 1.5; dProj = 0.5; } break;
+        case 'derby_draw': label = 'Pareggio Derby'; if (inContestazione) { dBoard = -1.5; dProj = 0; } else { dEnv = 1; dBoard = 0.5; dProj = 0.5; } break;
+        case 'derby_loss': label = 'Sconfitta Derby'; if (inContestazione) { dBoard = -3; dProj = -2; } else { dEnv = -2; dBoard = -1.5; dProj = -1.5; } break;
+        case 'dom_pass': label = 'Passaggio Turno Coppe Nazionali'; dEnv = 1; dBoard = 0.5; dProj = 0.5; break;
+        case 'dom_win': label = 'Vittoria Coppa Nazionale'; dEnv = 3; dBoard = 2; dProj = 1; break;
+        case 'dom_out': label = 'Eliminazione Coppa Nazionale'; dEnv = -1; dBoard = -1; dProj = -1; break;
+        case 'intl_pass': label = 'Passaggio Turno Coppa Internazionale'; dEnv = 1.5; dBoard = 1; dProj = 0.5; break;
         case 'intl_win': label = 'Vittoria Coppa Internazionale'; dEnv = 10; dBoard = 10; dProj = 10; break;
-        case 'intl_out': label = 'Eliminazione Coppa Internazionale'; dEnv = -3; dBoard = -3; dProj = -3; break;
+        case 'intl_out': label = 'Eliminazione Coppa Internazionale'; dEnv = -3; dBoard = -2; dProj = -1.5; break;
         case 'league_win': label = 'Vittoria Campionato'; dEnv = 5; dBoard = 5; dProj = 5; break;
-        case 'goal_league_yes': label = 'Obiettivo Campionato: SÌ'; dEnv = 3; dBoard = 2; dProj = 1; break;
-        case 'goal_league_no': label = 'Obiettivo Campionato: NO'; dEnv = -3; dBoard = -2; dProj = -1.5; break;
+        case 'goal_league_yes': label = 'Obiettivo Campionato: SÌ'; dEnv = 1.5; dBoard = 2; dProj = 1; break;
+        case 'goal_league_no': label = 'Obiettivo Campionato: NO'; dEnv = -1.5; dBoard = -2; dProj = -1.5; break;
       }
       return { dEnv, dBoard, dProj, label };
     }
@@ -3816,13 +3816,17 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
     // 4. AVVIO UNIFICATO
     // =========================================================================
     (async function bootUnifiedApp() {
-      loadCoachInstructions();
-      renderStatsInputs();
-      updateStylesDropdown();
-      renderPitchGuide();
-      loadTrackers();
-      loadScoutingDatabase();
-      await refreshActiveMlPage();
+      try {
+        loadCoachInstructions();
+        renderStatsInputs();
+        updateStylesDropdown();
+        renderPitchGuide();
+        loadTrackers();
+        loadScoutingDatabase();
+        await refreshActiveMlPage();
+      } catch (err) {
+        console.error('Errore avvio applicativo:', err);
+      }
     })();
   </script>
 </body>

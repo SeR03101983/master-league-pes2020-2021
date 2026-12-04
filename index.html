@@ -544,6 +544,10 @@
           <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
             <button class="btn btn-primary btn-lg" onclick="showMlPage('dati-squadra')">Nuova Master League</button>
             <button id="btn-toggle-load" class="btn btn-success btn-lg">Carica Master League</button>
+            <label class="btn btn-warning btn-lg" style="cursor:pointer;">
+              📂 Importa File .DAT
+              <input type="file" id="input-home-import-dat" accept=".dat,.json,.txt" style="display:none;">
+            </label>
             <button class="btn btn-orange btn-lg" onclick="switchMainModule('scout')">Vai a Scouting Giocatori</button>
           </div>
         </div>
@@ -1386,6 +1390,10 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
           <div class="db-toolbar">
             <button type="button" class="btn btn-secondary" onclick="loadScoutingDatabase()">🔄 Aggiorna database</button>
             <button type="button" class="btn btn-secondary" onclick="exportScoutingDatabase()">⬇️ Esporta JSON</button>
+            <label class="btn btn-secondary" style="cursor:pointer;">
+              ⬆️ Importa .JSON
+              <input type="file" id="input-import-scout-json" accept=".json,.txt" style="display:none;">
+            </label>
             <button type="button" class="btn btn-secondary" onclick="clearScoutingDatabase()">🗑️ Svuota database</button>
             <span id="dbCount" class="db-count">0 prospetti</span>
           </div>
@@ -1414,7 +1422,13 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         </div>
         <div id="ml-slots-list" style="max-height:260px; overflow-y:auto; margin-bottom:14px;"></div>
         <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-          <button id="btn-export-ml-dat" class="btn btn-primary">Esporta File .DAT</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="btn-export-ml-dat" class="btn btn-primary">Esporta File .DAT</button>
+            <label class="btn btn-warning" style="cursor:pointer;">
+              📂 Importa File .DAT
+              <input type="file" id="input-modal-import-dat" accept=".dat,.json,.txt" style="display:none;">
+            </label>
+          </div>
           <button id="btn-close-ml" class="btn">Chiudi</button>
         </div>
       </div>
@@ -1638,6 +1652,51 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       }, 200);
     }
 
+    async function importMasterLeagueDatFile(file) {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!data || typeof data !== 'object' || !data.club || typeof data.club !== 'object') {
+        throw new Error('Il file .DAT selezionato non è un salvataggio valido di Master League.');
+      }
+
+      const importedClub = { ...DEFAULT_CLUB, ...data.club };
+      await saveClub(importedClub);
+
+      if (Array.isArray(data.coaches)) {
+        await loadPersistentUnlocks();
+        const coachesCopy = [...data.coaches];
+        await applyPersistentUnlocksToList(coachesCopy);
+        await saveCoaches(coachesCopy);
+      }
+
+      if (data.stateExtras && typeof data.stateExtras === 'object') {
+        for (const [k, v] of Object.entries(data.stateExtras)) {
+          await dbPut('state', v, k);
+        }
+      } else {
+        if (Array.isArray(data.accountingLog)) await dbPut('state', data.accountingLog, 'accountingLog');
+        if (Array.isArray(data.seasonClosuresLog)) await dbPut('state', data.seasonClosuresLog, 'seasonClosuresLog');
+        if (Array.isArray(data.trophiesLog)) await dbPut('state', data.trophiesLog, 'trophiesLog');
+        if (data.coachMatchStats && typeof data.coachMatchStats === 'object') await dbPut('state', data.coachMatchStats, 'coachMatchStats');
+      }
+
+      await dbPut('state', {
+        id: 'ml_' + Date.now(),
+        name: `${importedClub.clubName} (${importedClub.season})`,
+        club: importedClub,
+        coaches: Array.isArray(data.coaches) ? data.coaches : (await getCoaches()),
+        savedAt: new Date().toISOString()
+      }, 'ml_imported_' + Date.now());
+
+      if (currentMlPage === 'dati-squadra') await initDatiSquadra();
+      if (modalMl && modalMl.classList.contains('open')) {
+        await renderSlots();
+        modalMl.classList.remove('open');
+      }
+      await showMlPage('club');
+      alert(`Master League "${importedClub.clubName}" importata con successo da ${file.name}!`);
+    }
+
     // =========================================================================
     // 2. NAVIGAZIONE MODULI E PAGINE MASTER LEAGUE
     // =========================================================================
@@ -1707,6 +1766,18 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       panel.style.display = nextVisible ? 'block' : 'none';
       if (nextVisible) await renderSavedClubs();
     };
+
+    document.getElementById('input-home-import-dat').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        await importMasterLeagueDatFile(file);
+      } catch (err) {
+        alert('Errore durante l\'importazione del file .DAT: ' + err.message);
+      } finally {
+        e.target.value = '';
+      }
+    });
 
     async function renderSavedClubs() {
       const box = document.getElementById('saved-clubs-list');
@@ -1827,12 +1898,36 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
     document.getElementById('btn-export-ml-dat').onclick = async () => {
       dsClub = readFormClub();
       const coachesList = await getCoaches();
+      const accountingLog = (await dbGet('state', 'accountingLog')) || [];
+      const seasonClosuresLog = (await dbGet('state', 'seasonClosuresLog')) || [];
+      const archivedAccountingBySeason = (await dbGet('state', 'archivedAccountingBySeason')) || {};
+      const trophiesLog = (await dbGet('state', 'trophiesLog')) || [];
+      const coachMatchStats = (await dbGet('state', 'coachMatchStats')) || {};
       downloadDatFile(`MasterLeague_${dsClub.clubName.replace(/\s+/g, '_')}.dat`, {
         type: 'MASTER_LEAGUE_SAVE',
         club: dsClub,
-        coaches: coachesList
+        coaches: coachesList,
+        stateExtras: {
+          accountingLog,
+          seasonClosuresLog,
+          archivedAccountingBySeason,
+          trophiesLog,
+          coachMatchStats
+        }
       });
     };
+
+    document.getElementById('input-modal-import-dat').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        await importMasterLeagueDatFile(file);
+      } catch (err) {
+        alert('Errore durante l\'importazione del file .DAT: ' + err.message);
+      } finally {
+        e.target.value = '';
+      }
+    });
 
     document.getElementById('btn-close-ml').onclick = () => modalMl.classList.remove('open');
 
@@ -1941,7 +2036,6 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       const updatedWageBudget = Math.max(0, (Number(mlClub.wageBudget) || 0) - due.total);
       const currentTransferBudget = Number(mlClub.transferBudget) || 0;
 
-      // Calcolo totali entrate e uscite della stagione appena conclusa
       const fullLog = (await dbGet('state', 'accountingLog')) || [];
       const seasonEntries = fullLog.filter(e => (e.season || closedSeason) === closedSeason);
       const totalIncome = seasonEntries
@@ -1974,7 +2068,6 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       closuresLog.unshift(closureRecord);
       await dbPut('state', closuresLog, 'seasonClosuresLog');
 
-      // Archivia i movimenti della stagione chiusa nello storico stagionale e avvia un nuovo esercizio pulito
       const archivedBySeason = (await dbGet('state', 'archivedAccountingBySeason')) || {};
       archivedBySeason[closedSeason] = seasonEntries;
       await dbPut('state', archivedBySeason, 'archivedAccountingBySeason');
@@ -2680,21 +2773,21 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
     function computeDelta(type, inContestazione) {
       let dEnv = 0, dBoard = 0, dProj = 0, label = '';
       switch (type) {
-        case 'win': label = 'Vittoria'; dEnv = 0.5; dBoard = 0.25; dProj = 0.5; break;
-        case 'draw': label = 'Pareggio'; if (inContestazione) { dBoard = -1.5; } else { dProj = 0; } break;
-        case 'loss': label = 'Sconfitta'; if (inContestazione) { dBoard = -3; dProj = -1.5; } else { dEnv = -1; dBoard = -1; dProj = -1.5; } break;
-        case 'derby_win': label = 'Vittoria Derby'; if (inContestazione) { dEnv = 0.25; dBoard = 0.25; dProj = 0.25; } else { dEnv = 2; dBoard = 1.5; dProj = 0.5; } break;
-        case 'derby_draw': label = 'Pareggio Derby'; if (inContestazione) { dBoard = -1.5; dProj = 0; } else { dEnv = 1; dBoard = 0.5; dProj = 0.5; } break;
-        case 'derby_loss': label = 'Sconfitta Derby'; if (inContestazione) { dBoard = -3; dProj = -2; } else { dEnv = -2; dBoard = -1.5; dProj = -1.5; } break;
-        case 'dom_pass': label = 'Passaggio Turno Coppe Nazionali'; dEnv = 1; dBoard = 0.5; dProj = 0.5; break;
-        case 'dom_win': label = 'Vittoria Coppa Nazionale'; dEnv = 3; dBoard = 2; dProj = 1; break;
-        case 'dom_out': label = 'Eliminazione Coppa Nazionale'; dEnv = -1; dBoard = -1; dProj = -1; break;
-        case 'intl_pass': label = 'Passaggio Turno Coppa Internazionale'; dEnv = 1.5; dBoard = 1; dProj = 0.5; break;
+        case 'win': label = 'Vittoria'; dEnv = 0.10; dBoard = 0.10; dProj = 0.10; break;
+        case 'draw': label = 'Pareggio'; if (inContestazione) { dBoard = -0; } else { dProj = 0; } break;
+        case 'loss': label = 'Sconfitta'; if (inContestazione) { dBoard = -1.5; dProj = -1.5; } else { dEnv = -0.30; dBoard = -0.30; dProj = -0.30; } break;
+        case 'derby_win': label = 'Vittoria Derby'; if (inContestazione) { dEnv = 0.25; dBoard = 0.10; dProj = 0.10; } else { dEnv = 0.5; dBoard = 0.25; dProj = 0.10; } break;
+        case 'derby_draw': label = 'Pareggio Derby'; if (inContestazione) { dBoard = 0.10; dProj = 0.05; } else { dEnv = 0.25; dBoard = 0.10; dProj = 0.10; } break;
+        case 'derby_loss': label = 'Sconfitta Derby'; if (inContestazione) { dBoard = -3; dProj = -3; } else { dEnv = -0.5; dBoard = -0.5; dProj = -0.5; } break;
+        case 'dom_pass': label = 'Passaggio Turno Coppe Nazionali'; dEnv = 0.30; dBoard = 0.30; dProj = 0.15; break;
+        case 'dom_win': label = 'Vittoria Coppa Nazionale'; dEnv = 3; dBoard = 1.5; dProj = 1.5; break;
+        case 'dom_out': label = 'Eliminazione Coppa Nazionale'; dEnv = -2; dBoard = -2; dProj = -1; break;
+        case 'intl_pass': label = 'Passaggio Turno Coppa Internazionale'; dEnv = 0.5; dBoard = 0.5; dProj = 0.5; break;
         case 'intl_win': label = 'Vittoria Coppa Internazionale'; dEnv = 10; dBoard = 10; dProj = 10; break;
-        case 'intl_out': label = 'Eliminazione Coppa Internazionale'; dEnv = -3; dBoard = -2; dProj = -1.5; break;
+        case 'intl_out': label = 'Eliminazione Coppa Internazionale'; dEnv = -3; dBoard = -3; dProj = -3; break;
         case 'league_win': label = 'Vittoria Campionato'; dEnv = 5; dBoard = 5; dProj = 5; break;
-        case 'goal_league_yes': label = 'Obiettivo Campionato: SÌ'; dEnv = 1.5; dBoard = 2; dProj = 1; break;
-        case 'goal_league_no': label = 'Obiettivo Campionato: NO'; dEnv = -1.5; dBoard = -2; dProj = -1.5; break;
+        case 'goal_league_yes': label = 'Obiettivo Campionato: SÌ'; dEnv = 3; dBoard = 2; dProj = 1; break;
+        case 'goal_league_no': label = 'Obiettivo Campionato: NO'; dEnv = -3; dBoard = -2; dProj = -1.5; break;
       }
       return { dEnv, dBoard, dProj, label };
     }
@@ -3672,6 +3765,52 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       a.remove();
       URL.revokeObjectURL(url);
     }
+
+    document.getElementById('input-import-scout-json').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const importedItems = Array.isArray(parsed)
+          ? parsed
+          : (parsed && Array.isArray(parsed.prospects) ? parsed.prospects : null);
+        if (!importedItems) {
+          throw new Error('Il file JSON non contiene una lista valida di prospetti.');
+        }
+
+        const currentDb = getScoutingDatabase();
+        const existingIds = new Set(currentDb.map(item => item && item.id).filter(Boolean));
+        let addedCount = 0;
+
+        for (const item of importedItems) {
+          if (!item || typeof item !== 'object') continue;
+          const cleanItem = {
+            id: item.id && !existingIds.has(item.id)
+              ? item.id
+              : (Date.now().toString(36) + Math.random().toString(36).slice(2, 7)),
+            name: String(item.name || 'Giocatore'),
+            age: String(item.age ?? ''),
+            ovr: String(item.ovr ?? ''),
+            role: String(item.role || ''),
+            actionPlan: String(item.actionPlan || ''),
+            keyStatsUnder75: Array.isArray(item.keyStatsUnder75) ? item.keyStatsUnder75 : [],
+            savedAt: String(item.savedAt || new Date().toLocaleString('it-IT'))
+          };
+          existingIds.add(cleanItem.id);
+          currentDb.unshift(cleanItem);
+          addedCount += 1;
+        }
+
+        localStorage.setItem(SCOUTING_DB_KEY, JSON.stringify(currentDb));
+        loadScoutingDatabase();
+        setSaveDbStatus(`Importati ${addedCount} prospetti da ${file.name}.`);
+      } catch (err) {
+        alert('Errore durante l\'importazione del file .JSON: ' + err.message);
+      } finally {
+        e.target.value = '';
+      }
+    });
 
     // =========================================================================
     // 4. AVVIO UNIFICATO

@@ -1652,6 +1652,51 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       }, 200);
     }
 
+    async function buildMasterLeagueExportPayload(clubObj, coachesArr) {
+      const accountingLog = (await dbGet('state', 'accountingLog')) || [];
+      const seasonClosuresLog = (await dbGet('state', 'seasonClosuresLog')) || [];
+      const archivedAccountingBySeason = (await dbGet('state', 'archivedAccountingBySeason')) || {};
+      const trophiesLog = (await dbGet('state', 'trophiesLog')) || [];
+      const coachMatchStats = (await dbGet('state', 'coachMatchStats')) || {};
+      const lastResultsCoachId = await dbGet('state', 'lastResultsCoachId');
+
+      const coachMatchLogs = {};
+      const coachIds = new Set();
+      if (Array.isArray(coachesArr)) {
+        for (const c of coachesArr) {
+          if (c && c.id) coachIds.add(String(c.id));
+        }
+      }
+      if (clubObj && clubObj.currentCoach && clubObj.currentCoach.id) {
+        coachIds.add(String(clubObj.currentCoach.id));
+      }
+      if (lastResultsCoachId) {
+        coachIds.add(String(lastResultsCoachId));
+      }
+
+      for (const cid of coachIds) {
+        const log = await dbGet('state', 'coachMatchLog_' + cid);
+        if (Array.isArray(log)) {
+          coachMatchLogs['coachMatchLog_' + cid] = log;
+        }
+      }
+
+      return {
+        type: 'MASTER_LEAGUE_SAVE',
+        club: clubObj,
+        coaches: coachesArr,
+        stateExtras: {
+          accountingLog,
+          seasonClosuresLog,
+          archivedAccountingBySeason,
+          trophiesLog,
+          coachMatchStats,
+          lastResultsCoachId: lastResultsCoachId || null,
+          coachMatchLogs
+        }
+      };
+    }
+
     async function importMasterLeagueDatFile(file) {
       const text = await file.text();
       const data = JSON.parse(text);
@@ -1671,13 +1716,30 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
 
       if (data.stateExtras && typeof data.stateExtras === 'object') {
         for (const [k, v] of Object.entries(data.stateExtras)) {
-          await dbPut('state', v, k);
+          if (k === 'coachMatchLogs' && v && typeof v === 'object') {
+            for (const [logKey, logArr] of Object.entries(v)) {
+              if (logKey.startsWith('coachMatchLog_') && Array.isArray(logArr)) {
+                await dbPut('state', logArr, logKey);
+              }
+            }
+          } else {
+            await dbPut('state', v, k);
+          }
         }
       } else {
         if (Array.isArray(data.accountingLog)) await dbPut('state', data.accountingLog, 'accountingLog');
         if (Array.isArray(data.seasonClosuresLog)) await dbPut('state', data.seasonClosuresLog, 'seasonClosuresLog');
         if (Array.isArray(data.trophiesLog)) await dbPut('state', data.trophiesLog, 'trophiesLog');
         if (data.coachMatchStats && typeof data.coachMatchStats === 'object') await dbPut('state', data.coachMatchStats, 'coachMatchStats');
+      }
+
+      if (importedClub.currentCoach && importedClub.currentCoach.id) {
+        const currentCoachId = String(importedClub.currentCoach.id);
+        const existingCurrentLog = await dbGet('state', 'coachMatchLog_' + currentCoachId);
+        if (!Array.isArray(existingCurrentLog)) {
+          await dbPut('state', [], 'coachMatchLog_' + currentCoachId);
+        }
+        await dbPut('state', currentCoachId, 'lastResultsCoachId');
       }
 
       await dbPut('savedLeagues', {
@@ -1898,23 +1960,8 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
     document.getElementById('btn-export-ml-dat').onclick = async () => {
       dsClub = readFormClub();
       const coachesList = await getCoaches();
-      const accountingLog = (await dbGet('state', 'accountingLog')) || [];
-      const seasonClosuresLog = (await dbGet('state', 'seasonClosuresLog')) || [];
-      const archivedAccountingBySeason = (await dbGet('state', 'archivedAccountingBySeason')) || {};
-      const trophiesLog = (await dbGet('state', 'trophiesLog')) || [];
-      const coachMatchStats = (await dbGet('state', 'coachMatchStats')) || {};
-      downloadDatFile(`MasterLeague_${dsClub.clubName.replace(/\s+/g, '_')}.dat`, {
-        type: 'MASTER_LEAGUE_SAVE',
-        club: dsClub,
-        coaches: coachesList,
-        stateExtras: {
-          accountingLog,
-          seasonClosuresLog,
-          archivedAccountingBySeason,
-          trophiesLog,
-          coachMatchStats
-        }
-      });
+      const payload = await buildMasterLeagueExportPayload(dsClub, coachesList);
+      downloadDatFile(`MasterLeague_${dsClub.clubName.replace(/\s+/g, '_')}.dat`, payload);
     };
 
     document.getElementById('input-modal-import-dat').addEventListener('change', async (e) => {
@@ -2799,13 +2846,9 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         await showMlPage('club');
         return;
       }
-      const lastCoachId = await dbGet('state', 'lastResultsCoachId');
-      if (lastCoachId && lastCoachId !== resCoach.id) {
-        historyList = [];
-        await dbPut('state', [], 'coachMatchLog_' + resCoach.id);
-      } else {
-        historyList = (await dbGet('state', 'coachMatchLog_' + resCoach.id)) || [];
-      }
+      const existingLog = await dbGet('state', 'coachMatchLog_' + resCoach.id);
+      historyList = Array.isArray(existingLog) ? existingLog : [];
+      await dbPut('state', historyList, 'coachMatchLog_' + resCoach.id);
       await dbPut('state', resCoach.id, 'lastResultsCoachId');
 
       resCoach.environment = clamp010(resCoach.environment ?? 5);

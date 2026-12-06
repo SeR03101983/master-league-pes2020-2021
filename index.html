@@ -1602,6 +1602,22 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       await dbPut('state', list, 'coaches');
     }
 
+    function ensureCoachOriginalDefaults(coach) {
+      if (!coach || typeof coach !== 'object') return coach;
+      const origEnv = coach.originalEnvironment ?? coach.defaultEnvironment ?? coach.environment ?? 5;
+      const origBoard = coach.originalBoard ?? coach.defaultBoard ?? coach.board ?? 5;
+      const origProject = coach.originalProject ?? coach.defaultProject ?? coach.project ?? 5;
+      return {
+        ...coach,
+        originalEnvironment: origEnv,
+        originalBoard: origBoard,
+        originalProject: origProject,
+        defaultEnvironment: origEnv,
+        defaultBoard: origBoard,
+        defaultProject: origProject
+      };
+    }
+
     function getCoachUnavailableSeasons(coach) {
       if (!coach) return 0;
       const rem = Number(coach.unavailableSeasonsRemaining) || 0;
@@ -1732,7 +1748,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
 
       if (Array.isArray(data.coaches)) {
         await loadPersistentUnlocks();
-        const coachesCopy = [...data.coaches];
+        const coachesCopy = data.coaches.map(ensureCoachOriginalDefaults);
         await applyPersistentUnlocksToList(coachesCopy);
         await saveCoaches(coachesCopy);
       }
@@ -2036,14 +2052,36 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       await dbPut('state', log, 'accountingLog');
     }
 
+    // Ripristina le statistiche ai valori originali registrati nel database (solo per esonero o dimissioni)
     async function resetCoachInListToDefault(coachObj) {
       if (!coachObj) return;
       const list = await getCoaches();
       const idx = list.findIndex(c => c.id === coachObj.id);
       if (idx !== -1) {
-        list[idx].environment = list[idx].defaultEnvironment ?? coachObj.defaultEnvironment ?? list[idx].environment ?? 5;
-        list[idx].board = list[idx].defaultBoard ?? coachObj.defaultBoard ?? list[idx].board ?? 5;
-        list[idx].project = list[idx].defaultProject ?? coachObj.defaultProject ?? list[idx].project ?? 5;
+        const current = ensureCoachOriginalDefaults(list[idx]);
+        list[idx] = {
+          ...current,
+          environment: current.originalEnvironment,
+          board: current.originalBoard,
+          project: current.originalProject
+        };
+        await saveCoaches(list);
+      }
+    }
+
+    // Salva nella lista allenatori le statistiche maturate (per fine stagione normale senza esonero/dimissioni)
+    async function saveCoachStatsInList(coachObj) {
+      if (!coachObj) return;
+      const list = await getCoaches();
+      const idx = list.findIndex(c => c.id === coachObj.id);
+      if (idx !== -1) {
+        const current = ensureCoachOriginalDefaults(list[idx]);
+        list[idx] = {
+          ...current,
+          environment: coachObj.environment ?? current.environment ?? current.originalEnvironment,
+          board: coachObj.board ?? current.board ?? current.originalBoard,
+          project: coachObj.project ?? current.project ?? current.originalProject
+        };
         await saveCoaches(list);
       }
     }
@@ -2159,10 +2197,12 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       if (c) {
         if (keepCoach) {
           mlClub.currentCoach.earnedBonuses = {};
+          await saveCoachStatsInList(mlClub.currentCoach);
           await dbPut('state', [], 'coachMatchLog_' + c.id);
           await dbPut('state', c.id, 'lastResultsCoachId');
         } else {
-          await resetCoachInListToDefault(c);
+          // Cambio normale a fine stagione: mantiene le statistiche maturate nella lista allenatori
+          await saveCoachStatsInList(c);
           await dbPut('state', [], 'coachMatchLog_' + c.id);
           mlClub.currentCoach = null;
         }
@@ -2228,14 +2268,17 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
 
       const list = await getCoaches();
       if (list.length) {
-        const cleaned = list.map(c => ({
-          ...c,
-          environment: c.defaultEnvironment ?? c.environment ?? 5,
-          board: c.defaultBoard ?? c.board ?? 5,
-          project: c.defaultProject ?? c.project ?? 5,
-          unavailableSeasonsRemaining: 0,
-          unavailableUntilEndOfSeason: false
-        }));
+        const cleaned = list.map(c => {
+          const base = ensureCoachOriginalDefaults(c);
+          return {
+            ...base,
+            environment: base.originalEnvironment,
+            board: base.originalBoard,
+            project: base.originalProject,
+            unavailableSeasonsRemaining: 0,
+            unavailableUntilEndOfSeason: false
+          };
+        });
         await saveCoaches(cleaned);
         for (const c of cleaned) await dbDelete('state', 'coachMatchLog_' + c.id);
       }
@@ -2309,7 +2352,17 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
 
     async function applyPersistentUnlocksToList(list) {
       let changed = false;
-      for (const c of list) {
+      for (let i = 0; i < list.length; i++) {
+        const normalized = ensureCoachOriginalDefaults(list[i]);
+        if (
+          normalized.originalEnvironment !== list[i].originalEnvironment ||
+          normalized.originalBoard !== list[i].originalBoard ||
+          normalized.originalProject !== list[i].originalProject
+        ) {
+          list[i] = normalized;
+          changed = true;
+        }
+        const c = list[i];
         if (!c.password) {
           if (!c.unlocked) { c.unlocked = true; changed = true; }
           continue;
@@ -2380,9 +2433,10 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         const canNegotiate = !hasHiredCoach && !unavailableSeason && isAvailableToNegotiate(mlClub.teamStrength, c.minStrength);
         const contractSrc = isLocked ? SVG_CONTRACT_PLACEHOLDER : (c.contractPlain || SVG_CONTRACT_PLACEHOLDER);
 
-        const envVal = c.environment ?? c.defaultEnvironment ?? 5;
-        const boardVal = c.board ?? c.defaultBoard ?? 5;
-        const projVal = c.project ?? c.defaultProject ?? 5;
+        const base = ensureCoachOriginalDefaults(c);
+        const envVal = base.environment ?? base.originalEnvironment ?? 5;
+        const boardVal = base.board ?? base.originalBoard ?? 5;
+        const projVal = base.project ?? base.originalProject ?? 5;
 
         const unavailBadgeText = unavailSeasons > 1
           ? `Allenatore indisponibile per le prossime ${unavailSeasons} stagioni`
@@ -2504,7 +2558,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
     async function applyImportedList(imported) {
       if (!Array.isArray(imported)) throw new Error('Nessuna lista allenatori valida trovata.');
       await loadPersistentUnlocks();
-      coachesList = imported;
+      coachesList = imported.map(ensureCoachOriginalDefaults);
       await applyPersistentUnlocksToList(coachesList);
       await saveCoaches(coachesList);
       currentCoachPage = 1;
@@ -2572,7 +2626,8 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       mlClub = await getClub();
       const allC = await getCoaches();
       const targetId = await dbGet('state', 'activeNegotiationCoachId');
-      negCoach = allC.find(c => c.id === targetId);
+      const found = allC.find(c => c.id === targetId);
+      negCoach = found ? ensureCoachOriginalDefaults(found) : null;
       if (!negCoach) {
         alert('Nessun allenatore selezionato per la trattativa.');
         await showMlPage('allenatori');
@@ -2654,27 +2709,29 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       if (prevCoach) {
         const pIdx = list.findIndex(c => c.id === prevCoach.id);
         if (pIdx !== -1) {
-          list[pIdx].environment = list[pIdx].defaultEnvironment ?? prevCoach.defaultEnvironment ?? list[pIdx].environment ?? 5;
-          list[pIdx].board = list[pIdx].defaultBoard ?? prevCoach.defaultBoard ?? list[pIdx].board ?? 5;
-          list[pIdx].project = list[pIdx].defaultProject ?? prevCoach.defaultProject ?? list[pIdx].project ?? 5;
+          const prevBase = ensureCoachOriginalDefaults(list[pIdx]);
+          list[pIdx] = {
+            ...prevBase,
+            environment: prevCoach.environment ?? prevBase.environment ?? prevBase.originalEnvironment,
+            board: prevCoach.board ?? prevBase.board ?? prevBase.originalBoard,
+            project: prevCoach.project ?? prevBase.project ?? prevBase.originalProject
+          };
         }
         await dbPut('state', [], 'coachMatchLog_' + prevCoach.id);
       }
       await saveCoaches(list);
 
-      const baseEnv = negCoach.defaultEnvironment ?? negCoach.environment ?? 5;
-      const baseBoard = negCoach.defaultBoard ?? negCoach.board ?? 5;
-      const baseProject = negCoach.defaultProject ?? negCoach.project ?? 5;
+      const baseNeg = ensureCoachOriginalDefaults(negCoach);
+      const startEnv = baseNeg.environment ?? baseNeg.originalEnvironment ?? 5;
+      const startBoard = baseNeg.board ?? baseNeg.originalBoard ?? 5;
+      const startProject = baseNeg.project ?? baseNeg.originalProject ?? 5;
 
       mlClub.wageBudget = Math.max(0, mlClub.wageBudget - totalOffered);
       mlClub.currentCoach = {
-        ...negCoach,
-        environment: baseEnv,
-        board: baseBoard,
-        project: baseProject,
-        defaultEnvironment: baseEnv,
-        defaultBoard: baseBoard,
-        defaultProject: baseProject,
+        ...baseNeg,
+        environment: startEnv,
+        board: startBoard,
+        project: startProject,
         hiredSeason: mlClub.season,
         paidBonus: totalOffered,
         earnedBonuses: {}
@@ -2816,25 +2873,13 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
     }
 
     async function resetCoachDefaultsInList() {
-      const list = await getCoaches();
-      const idx = list.findIndex(x => x.id === resCoach.id);
-      if (idx !== -1) {
-        list[idx].environment = list[idx].defaultEnvironment ?? resCoach.defaultEnvironment ?? list[idx].environment ?? 5;
-        list[idx].board = list[idx].defaultBoard ?? resCoach.defaultBoard ?? list[idx].board ?? 5;
-        list[idx].project = list[idx].defaultProject ?? resCoach.defaultProject ?? list[idx].project ?? 5;
-        await saveCoaches(list);
-      }
+      await resetCoachInListToDefault(resCoach);
     }
 
     async function syncCoachState() {
       mlClub.currentCoach = resCoach;
       await saveClub(mlClub);
-      const list = await getCoaches();
-      const i = list.findIndex(x => x.id === resCoach.id);
-      if (i !== -1) {
-        list[i] = { ...list[i], environment: resCoach.environment, board: resCoach.board, project: resCoach.project };
-        await saveCoaches(list);
-      }
+      await saveCoachStatsInList(resCoach);
       await dbPut('state', historyList, 'coachMatchLog_' + resCoach.id);
       await dbPut('state', resCoach.id, 'lastResultsCoachId');
     }
@@ -2860,21 +2905,21 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
     function computeDelta(type, inContestazione) {
       let dEnv = 0, dBoard = 0, dProj = 0, label = '';
       switch (type) {
-        case 'win': label = 'Vittoria'; dEnv = 0.10; dBoard = 0.20; dProj = 0.15; break;
-        case 'draw': label = 'Pareggio'; if (inContestazione) { dBoard = -0.20; } else { dProj = 0.15; } break;
-        case 'loss': label = 'Sconfitta'; if (inContestazione) { dBoard = -0.30; dProj = -0.15; } else { dEnv = -0.10; dBoard = -0.20; dProj = -0.15; } break;
-        case 'derby_win': label = 'Vittoria Derby'; if (inContestazione) { dEnv = 0.15; dBoard = 0.25; dProj = 0.15; } else { dEnv = 0.30; dBoard = 0.30; dProj = 0.20; } break;
-        case 'derby_draw': label = 'Pareggio Derby'; if (inContestazione) { dBoard = -0.15; dProj = 0.10; } else { dEnv = 0.15; dBoard = 0.20; dProj = 0.15; } break;
-        case 'derby_loss': label = 'Sconfitta Derby'; if (inContestazione) { dBoard = -0.5; dProj = -0.15; } else { dEnv = -0.30; dBoard = -0.30; dProj = -0.20; } break;
+        case 'win': label = 'Vittoria'; dEnv = 0.5; dBoard = 0.25; dProj = 0.5; break;
+        case 'draw': label = 'Pareggio'; if (inContestazione) { dBoard = -1.5; } else { dProj = 0; } break;
+        case 'loss': label = 'Sconfitta'; if (inContestazione) { dBoard = -3; dProj = -1.5; } else { dEnv = -1; dBoard = -1; dProj = -1.5; } break;
+        case 'derby_win': label = 'Vittoria Derby'; if (inContestazione) { dEnv = 0.25; dBoard = 0.25; dProj = 0.25; } else { dEnv = 2; dBoard = 1.5; dProj = 0.5; } break;
+        case 'derby_draw': label = 'Pareggio Derby'; if (inContestazione) { dBoard = -1.5; dProj = 0; } else { dEnv = 1; dBoard = 0.5; dProj = 0.5; } break;
+        case 'derby_loss': label = 'Sconfitta Derby'; if (inContestazione) { dBoard = -3; dProj = -2; } else { dEnv = -2; dBoard = -1.5; dProj = -1.5; } break;
         case 'dom_pass': label = 'Passaggio Turno Coppe Nazionali'; dEnv = 1; dBoard = 0.5; dProj = 0.5; break;
-        case 'dom_win': label = 'Vittoria Coppa Nazionale'; dEnv = 3; dBoard = 3; dProj = 3; break;
-        case 'dom_out': label = 'Eliminazione Coppa Nazionale'; dEnv = -1; dBoard = -0.5; dProj = -0.5; break;
-        case 'intl_pass': label = 'Passaggio Turno Coppa Internazionale'; dEnv = 1.5; dBoard = 1; dProj = 1; break;
+        case 'dom_win': label = 'Vittoria Coppa Nazionale'; dEnv = 3; dBoard = 2; dProj = 1; break;
+        case 'dom_out': label = 'Eliminazione Coppa Nazionale'; dEnv = -1; dBoard = -1; dProj = -1; break;
+        case 'intl_pass': label = 'Passaggio Turno Coppa Internazionale'; dEnv = 1.5; dBoard = 1; dProj = 0.5; break;
         case 'intl_win': label = 'Vittoria Coppa Internazionale'; dEnv = 10; dBoard = 10; dProj = 10; break;
-        case 'intl_out': label = 'Eliminazione Coppa Internazionale'; dEnv = -1.5; dBoard = -1; dProj = -1; break;
+        case 'intl_out': label = 'Eliminazione Coppa Internazionale'; dEnv = -3; dBoard = -2; dProj = -1.5; break;
         case 'league_win': label = 'Vittoria Campionato'; dEnv = 5; dBoard = 5; dProj = 5; break;
         case 'goal_league_yes': label = 'Obiettivo Campionato: SÌ'; dEnv = 1.5; dBoard = 2; dProj = 1; break;
-        case 'goal_league_no': label = 'Obiettivo Campionato: NO'; dEnv = -1.5; dBoard = -2; dProj = -1; break;
+        case 'goal_league_no': label = 'Obiettivo Campionato: NO'; dEnv = -1.5; dBoard = -2; dProj = -1.5; break;
       }
       return { dEnv, dBoard, dProj, label };
     }
@@ -2891,6 +2936,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       await dbPut('state', historyList, 'coachMatchLog_' + resCoach.id);
       await dbPut('state', resCoach.id, 'lastResultsCoachId');
 
+      resCoach = ensureCoachOriginalDefaults(resCoach);
       resCoach.environment = clamp010(resCoach.environment ?? 5);
       resCoach.board = clamp010(resCoach.board ?? 5);
       resCoach.project = clamp010(resCoach.project ?? 5);
@@ -3063,15 +3109,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       const newBudget = Math.max(0, currentBudget - totalSeverancePayout);
 
       await setCoachUnavailableSeasons(sackCoach, 5);
-
-      const list = await getCoaches();
-      const idx = list.findIndex(c => c.id === sackCoach.id);
-      if (idx !== -1) {
-        list[idx].environment = list[idx].defaultEnvironment ?? sackCoach.defaultEnvironment ?? list[idx].environment ?? 5;
-        list[idx].board = list[idx].defaultBoard ?? sackCoach.defaultBoard ?? list[idx].board ?? 5;
-        list[idx].project = list[idx].defaultProject ?? sackCoach.defaultProject ?? list[idx].project ?? 5;
-        await saveCoaches(list);
-      }
+      await resetCoachInListToDefault(sackCoach);
 
       await dbPut('state', [], 'coachMatchLog_' + sackCoach.id);
       mlClub.wageBudget = newBudget;

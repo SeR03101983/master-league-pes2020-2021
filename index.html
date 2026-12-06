@@ -417,8 +417,34 @@
       background: #0f172a;
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 14px 16px;
-      margin-bottom: 12px;
+      padding: 16px 18px;
+      margin-bottom: 14px;
+    }
+
+    .closure-subbox {
+      background: rgba(17, 24, 39, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .closure-subbox-title {
+      font-size: 0.8rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      margin-bottom: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .closure-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 0;
+      font-size: 0.88rem;
     }
 
     /* Stili Scouting */
@@ -1046,7 +1072,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         <!-- STORICO CHIUSURE ESERCIZIO ANNUALI -->
         <div class="card">
           <h3>Storico Chiusure Esercizio di Bilancio</h3>
-          <p class="muted" style="margin-bottom:12px;">Riepilogo annuale salvato alla chiusura di ogni stagione con totali entrate/uscite, utile o perdita di esercizio e budget finali.</p>
+          <p class="muted" style="margin-bottom:12px;">Riepilogo annuale salvato alla chiusura di ogni stagione con totali complessivi e suddivisione tra Budget Ingaggi e Budget Trasferimenti.</p>
           <div id="season-closures-history"></div>
         </div>
       </div>
@@ -1465,7 +1491,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       <div class="modal">
         <h2>Chiusura Esercizio & Contratto Allenatore</h2>
         <p id="end-season-summary" style="margin-bottom:14px; line-height:1.55;"></p>
-        <p class="muted" style="margin-bottom:16px;">Confermando la chiusura verrà registrato l'esercizio annuale nello storico con totale entrate/uscite, utile o perdita e budget finali, e si aprirà il nuovo bilancio stagionale.</p>
+        <p class="muted" style="margin-bottom:16px;">Confermando la chiusura verrà registrato l'esercizio annuale nello storico con totali complessivi, suddivisione per Budget Ingaggi e Budget Trasferimenti e budget finali, aprendo il nuovo bilancio stagionale.</p>
         <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
           <button id="btn-keep-coach" class="btn btn-success">Continua con l'Allenatore</button>
           <button id="btn-release-coach" class="btn btn-danger">Svincola a Fine Stagione (Costo € 0)</button>
@@ -2102,30 +2128,131 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       }
     }
 
-    function renderClosureSummaryHtml(closure) {
-      const net = Number(closure.netResult) || 0;
-      const netLabel = net > 0
-        ? `<strong style="color:#4ade80;">+ ${formatMoney(net)} (Utile d'Esercizio)</strong>`
-        : net < 0
-          ? `<strong style="color:#f87171;">- ${formatMoney(Math.abs(net))} (Perdita d'Esercizio)</strong>`
-          : `<strong style="color:#fbbf24;">${formatMoney(0)} (Pareggio)</strong>`;
+    function formatNetResultHtml(netVal) {
+      const net = Number(netVal) || 0;
+      if (net > 0) {
+        return `<strong style="color:#4ade80;">+ ${formatMoney(net)} (Utile)</strong>`;
+      }
+      if (net < 0) {
+        return `<strong style="color:#f87171;">- ${formatMoney(Math.abs(net))} (Perdita)</strong>`;
+      }
+      return `<strong style="color:#fbbf24;">${formatMoney(0)} (Pareggio)</strong>`;
+    }
+
+    function computeClosureSplitMetrics(closure, archivedEntries = []) {
+      const hasStoredSplit =
+        closure.wageIncome !== undefined ||
+        closure.transferIncome !== undefined ||
+        closure.wageExpense !== undefined ||
+        closure.transferExpense !== undefined;
+
+      if (hasStoredSplit) {
+        const wageIncome = Number(closure.wageIncome) || 0;
+        const wageExpense = Number(closure.wageExpense) || 0;
+        const wageNet = closure.wageNet !== undefined ? Number(closure.wageNet) : (wageIncome - wageExpense);
+
+        const transferIncome = Number(closure.transferIncome) || 0;
+        const transferExpense = Number(closure.transferExpense) || 0;
+        const transferNet = closure.transferNet !== undefined ? Number(closure.transferNet) : (transferIncome - transferExpense);
+
+        return { wageIncome, wageExpense, wageNet, transferIncome, transferExpense, transferNet };
+      }
+
+      const entries = Array.isArray(archivedEntries) ? archivedEntries : [];
+      const wageEntries = entries.filter(e => (e.wallet || 'ingaggi') === 'ingaggi');
+      const transferEntries = entries.filter(e => e.wallet === 'trasferimenti');
+
+      const wageIncome = wageEntries
+        .filter(e => e.type === 'entrata')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const wageExpense = wageEntries
+        .filter(e => e.type === 'uscita')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const wageNet = wageIncome - wageExpense;
+
+      const transferIncome = transferEntries
+        .filter(e => e.type === 'entrata')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const transferExpense = transferEntries
+        .filter(e => e.type === 'uscita')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const transferNet = transferIncome - transferExpense;
+
+      return { wageIncome, wageExpense, wageNet, transferIncome, transferExpense, transferNet };
+    }
+
+    function renderClosureSummaryHtml(closure, archivedEntries = []) {
+      const split = computeClosureSplitMetrics(closure, archivedEntries);
 
       const coachLine = closure.coachName
-        ? `<div style="margin-bottom:8px;"><strong>Allenatore chiuso:</strong> ${closure.coachName} — Stipendio: <strong>${formatMoney(closure.coachSalary)}</strong> • Bonus/Clausole: <strong>${formatMoney((closure.coachBonuses || 0) + (closure.coachClauses || 0))}</strong> • Totale corrisposto: <strong style="color:#fbbf24;">${formatMoney(closure.coachTotalPaid)}</strong> (${closure.coachActionLabel || 'Confermato'})</div>`
-        : `<div style="margin-bottom:8px;"><strong>Allenatore:</strong> Nessun allenatore sotto contratto a fine esercizio</div>`;
+        ? `<div style="margin-bottom:12px;"><strong>Allenatore chiuso:</strong> ${closure.coachName} — Stipendio: <strong>${formatMoney(closure.coachSalary)}</strong> • Bonus/Clausole: <strong>${formatMoney((closure.coachBonuses || 0) + (closure.coachClauses || 0))}</strong> • Totale corrisposto: <strong style="color:#fbbf24;">${formatMoney(closure.coachTotalPaid)}</strong> (${closure.coachActionLabel || 'Confermato'})</div>`
+        : `<div style="margin-bottom:12px;"><strong>Allenatore:</strong> Nessun allenatore sotto contratto a fine esercizio</div>`;
 
       return `
         <div class="closure-history-box">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
             <strong style="font-size:1.05rem; color:var(--accent);">Chiusura Esercizio ${formatSeasonSlash(closure.season)}</strong>
             <span class="badge badge-blue">Nuova Stagione: ${formatSeasonSlash(closure.nextSeason)}</span>
           </div>
           ${coachLine}
-          <div class="grid-2" style="gap:10px; font-size:0.9rem;">
-            <div><strong>Totale Entrate Registrate Annuali:</strong> <span style="color:#4ade80; font-weight:700;">${formatMoney(closure.totalIncome)}</span></div>
-            <div><strong>Totale Uscite Registrate Annuali:</strong> <span style="color:#f87171; font-weight:700;">${formatMoney(closure.totalExpense)}</span></div>
-            <div><strong>Risultato Esercizio:</strong> ${netLabel}</div>
-            <div><strong>Resoconto Budget alla Chiusura:</strong> Trasferimenti <strong style="color:#38bdf8;">${formatMoney(closure.finalTransferBudget)}</strong> • Ingaggi <strong style="color:#4ade80;">${formatMoney(closure.finalWageBudget)}</strong></div>
+
+          <div class="grid-3" style="gap:12px;">
+            <!-- RIEPILOGO GENERALE (TOTALE INGAGGI + TRASFERIMENTI) -->
+            <div class="closure-subbox">
+              <div class="closure-subbox-title" style="color:var(--accent);">Riepilogo Generale Annuale</div>
+              <div class="closure-line">
+                <span>Totale Entrate Registrate Annuali:</span>
+                <strong style="color:#4ade80;">${formatMoney(closure.totalIncome)}</strong>
+              </div>
+              <div class="closure-line">
+                <span>Totale Uscite Registrate Annuali:</span>
+                <strong style="color:#f87171;">${formatMoney(closure.totalExpense)}</strong>
+              </div>
+              <div class="closure-line">
+                <span>Risultato di Esercizio:</span>
+                ${formatNetResultHtml(closure.netResult)}
+              </div>
+            </div>
+
+            <!-- COMPARTIMENTO BUDGET INGAGGI -->
+            <div class="closure-subbox">
+              <div class="closure-subbox-title" style="color:#4ade80;">Budget Ingaggi</div>
+              <div class="closure-line">
+                <span>Totale Entrate Registrate Annuali Budget Ingaggi:</span>
+                <strong style="color:#4ade80;">${formatMoney(split.wageIncome)}</strong>
+              </div>
+              <div class="closure-line">
+                <span>Totale Uscite Registrate Annuali Budget Ingaggi:</span>
+                <strong style="color:#f87171;">${formatMoney(split.wageExpense)}</strong>
+              </div>
+              <div class="closure-line">
+                <span>Risultato di Esercizio Budget Ingaggi:</span>
+                ${formatNetResultHtml(split.wageNet)}
+              </div>
+            </div>
+
+            <!-- COMPARTIMENTO BUDGET TRASFERIMENTI -->
+            <div class="closure-subbox">
+              <div class="closure-subbox-title" style="color:#38bdf8;">Budget Trasferimenti</div>
+              <div class="closure-line">
+                <span>Totale Entrate Registrate Annuali Budget Trasferimenti:</span>
+                <strong style="color:#4ade80;">${formatMoney(split.transferIncome)}</strong>
+              </div>
+              <div class="closure-line">
+                <span>Totale Uscite Registrate Annuali Budget Trasferimenti:</span>
+                <strong style="color:#f87171;">${formatMoney(split.transferExpense)}</strong>
+              </div>
+              <div class="closure-line">
+                <span>Risultato di Esercizio Budget Trasferimenti:</span>
+                ${formatNetResultHtml(split.transferNet)}
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border); font-size:0.9rem;">
+            <strong>Resoconto Budget alla Chiusura:</strong>
+            Trasferimenti <strong style="color:#38bdf8;">${formatMoney(closure.finalTransferBudget)}</strong> •
+            Ingaggi <strong style="color:#4ade80;">${formatMoney(closure.finalWageBudget)}</strong>
           </div>
         </div>
       `;
@@ -2154,12 +2281,28 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
 
       const fullLog = (await dbGet('state', 'accountingLog')) || [];
       const seasonEntries = fullLog.filter(e => (e.season || closedSeason) === closedSeason);
-      const totalIncome = seasonEntries
+
+      const wageEntries = seasonEntries.filter(e => (e.wallet || 'ingaggi') === 'ingaggi');
+      const transferEntries = seasonEntries.filter(e => e.wallet === 'trasferimenti');
+
+      const wageIncome = wageEntries
         .filter(e => e.type === 'entrata')
         .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-      const totalExpense = seasonEntries
+      const wageExpense = wageEntries
         .filter(e => e.type === 'uscita')
         .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const wageNet = wageIncome - wageExpense;
+
+      const transferIncome = transferEntries
+        .filter(e => e.type === 'entrata')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const transferExpense = transferEntries
+        .filter(e => e.type === 'uscita')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const transferNet = transferIncome - transferExpense;
+
+      const totalIncome = wageIncome + transferIncome;
+      const totalExpense = wageExpense + transferExpense;
       const netResult = totalIncome - totalExpense;
 
       const closureRecord = {
@@ -2176,6 +2319,12 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         totalIncome,
         totalExpense,
         netResult,
+        wageIncome,
+        wageExpense,
+        wageNet,
+        transferIncome,
+        transferExpense,
+        transferNet,
         finalTransferBudget: currentTransferBudget,
         finalWageBudget: updatedWageBudget
       };
@@ -2201,7 +2350,6 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
           await dbPut('state', [], 'coachMatchLog_' + c.id);
           await dbPut('state', c.id, 'lastResultsCoachId');
         } else {
-          // Cambio normale a fine stagione: mantiene le statistiche maturate nella lista allenatori
           await saveCoachStatsInList(c);
           await dbPut('state', [], 'coachMatchLog_' + c.id);
           mlClub.currentCoach = null;
@@ -2250,11 +2398,13 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       }
 
       const closuresLog = (await dbGet('state', 'seasonClosuresLog')) || [];
+      const archivedBySeason = (await dbGet('state', 'archivedAccountingBySeason')) || {};
       const lastClosureCard = document.getElementById('club-last-closure-card');
       const lastClosureBox = document.getElementById('club-last-closure-box');
       if (closuresLog.length > 0) {
         lastClosureCard.style.display = 'block';
-        lastClosureBox.innerHTML = renderClosureSummaryHtml(closuresLog[0]);
+        const latest = closuresLog[0];
+        lastClosureBox.innerHTML = renderClosureSummaryHtml(latest, archivedBySeason[latest.season] || []);
       } else {
         lastClosureCard.style.display = 'none';
         lastClosureBox.innerHTML = '';
@@ -3128,6 +3278,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
     // --- CONTABILITÀ & STORICO CHIUSURE ---
     let accEntries = [];
     let seasonClosures = [];
+    let archivedEntriesBySeasonMap = {};
     let initialBudgets = null;
 
     function renderSeasonClosuresHistory() {
@@ -3137,7 +3288,9 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
         box.innerHTML = '<p class="muted" style="margin:0;">Nessuna chiusura di esercizio registrata finora.</p>';
         return;
       }
-      box.innerHTML = seasonClosures.map(c => renderClosureSummaryHtml(c)).join('');
+      box.innerHTML = seasonClosures
+        .map(c => renderClosureSummaryHtml(c, archivedEntriesBySeasonMap[c.season] || []))
+        .join('');
     }
 
     function renderAccounting() {
@@ -3213,6 +3366,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       mlClub = await getClub();
       accEntries = (await dbGet('state', 'accountingLog')) || [];
       seasonClosures = (await dbGet('state', 'seasonClosuresLog')) || [];
+      archivedEntriesBySeasonMap = (await dbGet('state', 'archivedAccountingBySeason')) || {};
       initialBudgets = await dbGet('state', 'accountingInitialBudgets');
       if (!initialBudgets) {
         initialBudgets = {
@@ -3281,6 +3435,7 @@ Inserisci i dati della squadra che hai scelto per iniziare. La forza attuale del
       }
       accEntries = [];
       seasonClosures = [];
+      archivedEntriesBySeasonMap = {};
       await saveClub(mlClub);
       await dbPut('state', accEntries, 'accountingLog');
       await dbPut('state', seasonClosures, 'seasonClosuresLog');
